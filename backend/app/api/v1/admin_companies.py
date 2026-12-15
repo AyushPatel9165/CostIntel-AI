@@ -170,7 +170,7 @@ async def import_companies_csv(
 ) -> ImportBatchResponse:
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only .csv files are supported",
         )
     raw_bytes = await file.read()
@@ -185,7 +185,7 @@ async def import_companies_csv(
             dry_run=dry_run,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return ImportBatchResponse.model_validate(batch)
 
 

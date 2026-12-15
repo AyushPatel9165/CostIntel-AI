@@ -38,7 +38,7 @@ class Settings(BaseSettings):
         return self.ENVIRONMENT.lower() == "production"
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
-    LLM_PROVIDER: str = ""
+    LLM_PROVIDER: str = "rules_only"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OLLAMA_BASE_URL: str = "http://localhost:11434"

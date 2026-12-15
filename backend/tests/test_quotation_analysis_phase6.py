@@ -251,3 +251,85 @@ def test_all_finding_types_neutral_language_and_currency_refusal(
     low_types = {f["finding_type"] for f in cmp_low.json()["findings"]}
     assert "unusually_low_quote" in low_types
     assert q_mid["id"]
+
+
+def test_real_pdf_docx_xlsx_csv_image_upload_and_cross_org_access(
+    client: TestClient, db_session: Session
+) -> None:
+    import io
+    import docx
+    import openpyxl
+    from PIL import Image, ImageDraw
+    from reportlab.pdfgen import canvas
+
+    ensure_phase2_seed_data(db_session)
+    org_a = _register(client, "real5_a@orga.in", "Real5 Org A")
+    org_b = _register(client, "real5_b@orgb.in", "Real5 Org B")
+    headers_a = {"Authorization": f"Bearer {org_a['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {org_b['access_token']}"}
+    pid, _ = _create_project_and_estimate(client, headers_a)
+
+    # 1. Real PDF
+    pdf_buf = io.BytesIO()
+    c = canvas.Canvas(pdf_buf)
+    c.drawString(72, 720, "Vendor: Acme Tech Pvt Ltd")
+    c.drawString(72, 700, "Total Quoted Amount: INR 450000")
+    c.drawString(72, 680, "Timeline: 10 weeks")
+    c.save()
+
+    # 2. Real DOCX
+    docx_buf = io.BytesIO()
+    doc = docx.Document()
+    doc.add_paragraph("Vendor: Beta Systems")
+    doc.add_paragraph("Total: INR 520000")
+    doc.add_paragraph("Timeline: 12 weeks")
+    doc.save(docx_buf)
+
+    # 3. Real XLSX
+    xlsx_buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Vendor", "Amount", "Currency", "Timeline"])
+    ws.append(["Gamma Cloud", 600000, "INR", "8 weeks"])
+    wb.save(xlsx_buf)
+
+    # 4. Real CSV
+    csv_bytes = b"Vendor,Amount,Currency,Timeline\nDelta Labs,350000,INR,6 weeks\n"
+
+    # 5. Real PNG image
+    img_buf = io.BytesIO()
+    img = Image.new("RGB", (400, 120), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.text((10, 20), "Quote INR 400000", fill="black")
+    img.save(img_buf, format="PNG")
+
+    uploads = [
+        ("quote.pdf", pdf_buf.getvalue(), "application/pdf"),
+        (
+            "quote.docx",
+            docx_buf.getvalue(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        (
+            "quote.xlsx",
+            xlsx_buf.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+        ("quote.csv", csv_bytes, "text/csv"),
+        ("quote.png", img_buf.getvalue(), "image/png"),
+    ]
+
+    for fname, raw, mime in uploads:
+        res = client.post(
+            f"/api/v1/projects/{pid}/quotations/upload",
+            headers=headers_a,
+            data={"use_llm": "false", "llm_consent": "false"},
+            files={"file": (fname, raw, mime)},
+        )
+        assert res.status_code == 201, f"Failed uploading {fname}: {res.text}"
+        body = res.json()
+        assert body["document_id"]
+        assert client.get(f"/api/v1/documents/{body['document_id']}/download", headers=headers_a).status_code == 200
+        # Cross-org access denied (404)
+        assert client.get(f"/api/v1/documents/{body['document_id']}/download", headers=headers_b).status_code == 404
+        assert client.get(f"/api/v1/quotations/{body['id']}", headers=headers_b).status_code == 404

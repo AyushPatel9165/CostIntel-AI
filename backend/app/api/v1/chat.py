@@ -201,7 +201,7 @@ async def attach_quotation_to_chat(
     conv = _get_org_conversation(db, conversation_id, current_user)
     if conv.project_id is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Link a project to this conversation before attaching a quotation.",
         )
 
@@ -213,7 +213,7 @@ async def attach_quotation_to_chat(
             raw_bytes=raw_bytes,
         )
     except FileValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     doc = UploadedDocument(
         organization_id=current_user.organization_id,

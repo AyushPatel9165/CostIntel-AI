@@ -278,9 +278,9 @@ class OllamaProvider(LLMProvider):
 
 
 def get_llm_provider(preferred: Optional[str] = None) -> LLMProvider:
-    """Resolve provider: explicit preference -> GEMINI (if key set) -> RULES_ONLY."""
+    """Resolve provider: explicit preference -> rules_only default (Gemini only when explicitly set)."""
     settings = get_settings()
-    choice = (preferred or settings.LLM_PROVIDER or "").strip().lower()
+    choice = (preferred or settings.LLM_PROVIDER or "rules_only").strip().lower()
 
     if choice == "ollama":
         return OllamaProvider(base_url=settings.OLLAMA_BASE_URL, model=settings.OLLAMA_MODEL)
@@ -288,11 +288,6 @@ def get_llm_provider(preferred: Optional[str] = None) -> LLMProvider:
         if settings.GEMINI_API_KEY.strip():
             return GeminiProvider(api_key=settings.GEMINI_API_KEY.strip(), model=settings.GEMINI_MODEL)
         return RulesOnlyProvider()
-    if choice == "rules_only":
-        return RulesOnlyProvider()
-
-    if settings.GEMINI_API_KEY.strip():
-        return GeminiProvider(api_key=settings.GEMINI_API_KEY.strip(), model=settings.GEMINI_MODEL)
     return RulesOnlyProvider()
 
 

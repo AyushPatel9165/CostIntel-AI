@@ -53,17 +53,17 @@ async def upload_or_create_knowledge_document(
 ) -> KnowledgeDocumentResponse:
     if visibility not in {"global", "org_private"}:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="visibility must be 'global' or 'org_private'",
         )
     if verification_status not in {"verified", "self_reported", "third_party", "estimated"}:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Invalid verification_status",
         )
     if file is None and not (content_text and content_text.strip()):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Provide either a file (PDF/DOCX/MD/TXT) or content_text",
         )
 

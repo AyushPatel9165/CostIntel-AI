@@ -39,7 +39,7 @@ def create_estimate(
     else:
         if not payload.project_name:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Either project_id or project_name must be provided",
             )
         project = Project(
@@ -96,7 +96,7 @@ def create_estimate(
         )
     except MissingRateError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"message": str(exc), "missing_roles": exc.missing_roles},
         ) from exc
 

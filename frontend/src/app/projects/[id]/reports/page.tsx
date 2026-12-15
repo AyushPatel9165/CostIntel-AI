@@ -123,6 +123,19 @@ export default function ProjectReportsPage() {
           </div>
         )}
 
+        {reports.some((r) => r.uses_demo_data) && (
+          <div className="flex items-start gap-2.5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <div className="font-semibold">DEMO - UNVERIFIED Rates Notice</div>
+              <p className="text-xs">
+                One or more generated reports below use placeholder DEMO rates because verified
+                sourced rates were unavailable for those roles/regions.
+              </p>
+            </div>
+          </div>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Included Report Sections</CardTitle>

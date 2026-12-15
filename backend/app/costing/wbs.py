@@ -144,10 +144,17 @@ def build_deterministic_wbs(
             )
         )
 
-    if data_volume.lower() in ("high", "large", "enterprise"):
+    is_data_category = any(
+        kw in cat_lower
+        for kw in ("data", "etl", "elt", "warehouse", "lakehouse", "analytics", "business intelligence")
+    )
+    has_data_module_task = any(t.role_code == "data_engineer" for t in tasks)
+    if data_volume.lower() in ("high", "large", "enterprise") or (
+        is_data_category and not has_data_module_task
+    ):
         tasks.append(
             WbsTaskTemplate(
-                title="Data Engineering, Indexing & Performance Tuning",
+                title="Data Engineering, ETL Pipeline & Performance Tuning",
                 role_code="data_engineer",
                 base_hours=(Decimal("32") * factor).quantize(Decimal("0.01")),
                 complexity=complexity_level,

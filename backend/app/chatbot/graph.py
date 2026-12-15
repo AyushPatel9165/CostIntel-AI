@@ -180,7 +180,11 @@ def _synthesize_with_consented_llm(
         return llm_override(user_message, tool_outputs)
 
     settings = get_settings()
-    if not (llm_consent and settings.GEMINI_API_KEY.strip()):
+    if not (
+        llm_consent
+        and settings.LLM_PROVIDER.strip().lower() == "gemini"
+        and settings.GEMINI_API_KEY.strip()
+    ):
         return deterministic_summary
 
     safe_user = sanitize_untrusted_text(user_message)

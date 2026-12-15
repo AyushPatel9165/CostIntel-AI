@@ -202,3 +202,20 @@ def test_llm_module_does_not_inject_numbers_into_cost_engine() -> None:
     forbidden_fields = {"cost", "price", "hourly_rate", "rate", "hours", "estimated_hours", "budget"}
     schema_fields = set(StructuredRequirementOutput.model_fields.keys())
     assert schema_fields.isdisjoint(forbidden_fields)
+
+
+def test_get_llm_provider_defaults_to_rules_only_unless_gemini_explicit(monkeypatch) -> None:
+    from app.core.config import get_settings
+    from app.llm.provider import get_llm_provider
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "rules_only")
+    assert isinstance(get_llm_provider(), RulesOnlyProvider)
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "")
+    assert isinstance(get_llm_provider(), RulesOnlyProvider)
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "gemini")
+    assert isinstance(get_llm_provider(), GeminiProvider)
+

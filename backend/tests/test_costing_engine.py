@@ -396,3 +396,21 @@ def test_no_llm_or_random_imports_in_costing_module() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top_mod = node.module.split(".")[0].lower()
                 assert top_mod not in forbidden, f"Forbidden import {node.module} in {py_file.name}"
+
+
+def test_data_engineering_wbs_includes_etl_task_even_on_low_volume() -> None:
+    from app.costing.wbs import build_deterministic_wbs
+
+    tasks = build_deterministic_wbs(
+        category="Data Engineering",
+        modules=[],
+        complexity_level="medium",
+        integrations=[],
+        security_level="standard",
+        data_volume="low",
+    )
+    titles = [t.title for t in tasks]
+    roles = [t.role_code for t in tasks]
+    assert "Data Engineering, ETL Pipeline & Performance Tuning" in titles
+    assert "data_engineer" in roles
+

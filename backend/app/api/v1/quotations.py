@@ -86,7 +86,7 @@ async def upload_quotation(
             raw_bytes=raw_bytes,
         )
     except FileValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     doc = UploadedDocument(
         organization_id=current_user.organization_id,
@@ -316,14 +316,14 @@ def compare_quotation(
 
     if est is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="An independent CostEstimate must be calculated before comparing a quotation.",
         )
 
     try:
         compare_quotation_against_estimate(db, quotation=q, estimate=est)
     except CurrencyMismatchError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     record_audit_log(
         db,

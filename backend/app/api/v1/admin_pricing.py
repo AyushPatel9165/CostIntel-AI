@@ -158,7 +158,7 @@ def create_admin_rate(
     if payload.rate_type == "employee":
         if payload.unit != "annual" or payload.annual_salary is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Employee rates must specify unit='annual' and annual_salary",
             )
         cfg_rows = {
@@ -176,7 +176,7 @@ def create_admin_rate(
     else:
         if payload.unit != "hourly" or payload.hourly_rate is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Non-employee rates must specify unit='hourly' and hourly_rate",
             )
         hourly = payload.hourly_rate
@@ -329,7 +329,7 @@ async def upload_csv_import(
 ) -> ImportBatchResponse:
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only .csv files are supported",
         )
     raw_bytes = await file.read()
@@ -350,7 +350,7 @@ async def upload_csv_import(
             expected_currency=expected_currency,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return ImportBatchResponse.model_validate(batch)
 
 

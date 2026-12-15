@@ -164,7 +164,7 @@ def save_project_scope(
             request=request,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     return ScopeBreakdownResponse(
         project_id=project.id,
