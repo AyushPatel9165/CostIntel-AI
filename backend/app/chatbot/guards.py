@@ -77,6 +77,7 @@ def verify_numbers_against_tool_outputs(
     allowed.update({Decimal(n) for n in (0, 1, 2, 3, 4, 5, 8, 9)})
 
     cleaned_for_scan = UUID_RE.sub("", draft_text)
+    cleaned_for_scan = re.sub(r"\b12x\s+monthly\b", "monthly", cleaned_for_scan, flags=re.IGNORECASE)
     ungrounded: List[str] = []
     for raw_tok in NUMBER_TOKEN_RE.findall(cleaned_for_scan):
         val = _normalize_decimal(raw_tok)

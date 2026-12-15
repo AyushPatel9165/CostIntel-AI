@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { registerUser, setStoredToken } from "@/lib/api";
+import { registerUser } from "@/lib/api";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -26,7 +26,7 @@ export default function RegisterPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await registerUser({
+      await registerUser({
         full_name: fullName,
         organization_name: organizationName,
         country,
@@ -34,7 +34,6 @@ export default function RegisterPage() {
         email,
         password,
       });
-      setStoredToken(res.access_token);
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");

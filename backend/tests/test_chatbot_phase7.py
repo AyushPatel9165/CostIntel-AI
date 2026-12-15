@@ -44,7 +44,7 @@ def test_router_intents_and_stub_nodes(
     m_state = run_consultant_graph(
         db_session, user=user, project=None, user_message="Run market research rag lookup"
     )
-    assert "Phase 8" in m_state["final_response"]
+    assert "No relevant match found in verified sources" in m_state["final_response"]
 
     ml_state = run_consultant_graph(
         db_session, user=user, project=None, user_message="Run ML prediction"
@@ -63,6 +63,26 @@ def test_number_guard_blocks_invented_numbers() -> None:
         user_text="How much will it cost?",
         deterministic_fallback=det_fallback,
     )
+    assert triggered is True
+
+    # "12x monthly" formula label is allowed, while standalone invented "12" is blocked
+    ok_text, ok_trig, _ = verify_numbers_against_tool_outputs(
+        draft_text="Annual Cost (12x monthly + maintenance): INR 211,149.20",
+        tool_outputs=tool_outputs,
+        user_text="Estimate annual cost",
+        deterministic_fallback=det_fallback,
+    )
+    assert ok_trig is False
+    assert "12x monthly" in ok_text
+
+    bad_text, bad_trig, bad_nums = verify_numbers_against_tool_outputs(
+        draft_text="You need 12 senior developers for INR 211,149.20",
+        tool_outputs=tool_outputs,
+        user_text="How many developers?",
+        deterministic_fallback=det_fallback,
+    )
+    assert bad_trig is True
+    assert "12" in bad_nums
     assert triggered is True
     assert "999,999" in ungrounded
     assert "777" in ungrounded

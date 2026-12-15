@@ -12,7 +12,6 @@ import {
   fetchProjectRequirements,
   fetchProjectScope,
   generateOrSaveScope,
-  getStoredToken,
 } from "@/lib/api";
 import type { ProjectRequirement, ScopeTask } from "@/types/requirement";
 
@@ -26,10 +25,6 @@ export default function ProjectScopeBreakdownPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     async function load() {
       try {
         const [r, s] = await Promise.all([

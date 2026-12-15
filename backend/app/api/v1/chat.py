@@ -1,7 +1,5 @@
 import json
-import time
-from collections import defaultdict, deque
-from typing import Deque, Dict, List
+from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -12,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user, require_roles
 from app.chatbot.graph import run_consultant_graph
 from app.core.database import get_db
+from app.core.rate_limit import chat_limiter
 from app.models.chat import ChatMessage, Conversation
 from app.models.project import Project
 from app.models.quotation import Quotation, UploadedDocument
@@ -30,24 +29,8 @@ from app.services.quotation_storage import FileValidationError, validate_and_sto
 router = APIRouter(prefix="/conversations", tags=["chatbot"])
 WRITE_GUARD = require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST, UserRole.MEMBER)
 
-# Simple per-user sliding window rate limiter (20 chat messages / 60s)
-_RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
-RATE_LIMIT_MAX = 20
-RATE_LIMIT_WINDOW_SEC = 60.0
-
-
 def _enforce_rate_limit(user_id: UUID) -> None:
-    key = str(user_id)
-    now = time.monotonic()
-    q = _RATE_BUCKETS[key]
-    while q and (now - q[0]) > RATE_LIMIT_WINDOW_SEC:
-        q.popleft()
-    if len(q) >= RATE_LIMIT_MAX:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded. Please wait before sending more messages.",
-        )
-    q.append(now)
+    chat_limiter.check(str(user_id))
 
 
 def _get_org_conversation(db: Session, conv_id: UUID, user: User) -> Conversation:

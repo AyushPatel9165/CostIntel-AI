@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
+from app.core.rate_limit import upload_limiter
 from app.models.costing import CostEstimate
 from app.models.project import Project
 from app.models.quotation import (
@@ -74,6 +75,7 @@ async def upload_quotation(
     current_user: User = Depends(WRITE_GUARD),
     db: Session = Depends(get_db),
 ) -> QuotationResponse:
+    upload_limiter.check(str(current_user.id))
     project = _get_org_project(db, project_id, current_user.organization_id)
     raw_bytes = await file.read()
 
@@ -185,6 +187,7 @@ def create_manual_quotation(
     current_user: User = Depends(WRITE_GUARD),
     db: Session = Depends(get_db),
 ) -> QuotationResponse:
+    upload_limiter.check(str(current_user.id))
     project = _get_org_project(db, project_id, current_user.organization_id)
     q = Quotation(
         organization_id=current_user.organization_id,

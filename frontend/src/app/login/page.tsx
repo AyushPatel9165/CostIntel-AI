@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { loginUser, setStoredToken } from "@/lib/api";
+import { loginUser } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,8 +22,7 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await loginUser(email, password);
-      setStoredToken(res.access_token);
+      await loginUser(email, password);
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to sign in");

@@ -7,7 +7,7 @@ import { ArrowLeft, Database, ExternalLink, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { fetchBenchmarkRates, fetchBenchmarkRoles, getStoredToken } from "@/lib/api";
+import { fetchBenchmarkRates, fetchBenchmarkRoles } from "@/lib/api";
 import type { RegionalRateRecord, RoleOption } from "@/types/pricing";
 
 const REGIONS = [
@@ -71,10 +71,6 @@ export default function MarketBenchmarkExplorerPage() {
   }
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     fetchBenchmarkRoles()
       .then(setRoles)
       .catch(() => {});

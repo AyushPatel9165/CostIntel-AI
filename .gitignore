@@ -230,6 +230,10 @@ node_modules/
 backend/data/private_uploads/
 backend/data/uploads/imports/
 
+# Private runtime reports and generated TypeScript build cache
+backend/storage/
+*.tsbuildinfo
+
 backend/data/*.db
 backend/data/private_uploads/
 backend/data/uploads/

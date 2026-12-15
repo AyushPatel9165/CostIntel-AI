@@ -40,6 +40,10 @@ def _base_config() -> Dict[str, ConfigItem]:
         ("monthly_subscriptions_base_amount", Decimal("4000"), "INR", "Monthly subs"),
         ("monthly_monitoring_base_amount", Decimal("3000"), "INR", "Monthly monitoring"),
         ("monthly_support_base_amount", Decimal("10000"), "INR", "Monthly support"),
+        ("timeline_productive_hours_per_week", Decimal("35.00"), "hours/week", "35 productive hrs/week/person"),
+        ("timeline_effective_team_size", Decimal("3.00"), "persons", "3-person effective squad"),
+        ("timeline_parallelism_efficiency", Decimal("0.80"), "ratio", "80% parallelism efficiency"),
+        ("timeline_min_weeks", Decimal("1.00"), "weeks", "1.0 week minimum floor"),
     ]
     return {k: ConfigItem(key=k, value=v, unit=u, justification=j) for k, v, u, j in items}
 
@@ -303,6 +307,80 @@ def test_api_estimate_creation_and_org_isolation(
     assert (
         client.get(f"/api/v1/projects/{proj_id}/estimates", headers=headers_b).status_code == 404
     )
+
+
+def test_hand_calculated_timeline_effort_vs_critical_path(db_session: Session) -> None:
+    from app.models.costing import EstimationConfig
+    from sqlalchemy import select
+
+    ensure_phase2_seed_data(db_session)
+    db_session.commit()
+    cfg = _base_config()
+    rates = _verified_rates()
+
+    # Case A: 3 independent 100h tasks (total=300h, critical_path=100h)
+    # effort_weeks = 300 / (35 * 3 * 0.80 = 84) = 3.57; critical_path = 100 / 35 = 2.86 -> 3.57w
+    parallel_tasks = [
+        TaskInput(title="Task A", role_code="backend_dev", estimated_hours=Decimal("100")),
+        TaskInput(title="Task B", role_code="backend_dev", estimated_hours=Decimal("100")),
+        TaskInput(title="Task C", role_code="backend_dev", estimated_hours=Decimal("100")),
+    ]
+    out_parallel = calculate_project_estimate(
+        engine_input=CostEngineInput(
+            category="SaaS Development",
+            region="India",
+            city="Bengaluru",
+            rate_type="agency",
+            currency="INR",
+            explicit_tasks=parallel_tasks,
+        ),
+        rates_by_role=rates,
+        config_map=cfg,
+    )
+    assert out_parallel.scenarios["expected"].timeline_weeks == Decimal("3.57")
+
+    # Case B: 3 sequential dependent 100h tasks (total=300h, critical_path=300h)
+    # effort_weeks = 3.57; critical_path = 300 / 35 = 8.57 -> 8.57w
+    sequential_tasks = [
+        TaskInput(title="Step 1", role_code="backend_dev", estimated_hours=Decimal("100")),
+        TaskInput(
+            title="Step 2",
+            role_code="backend_dev",
+            estimated_hours=Decimal("100"),
+            dependencies=["Step 1"],
+        ),
+        TaskInput(
+            title="Step 3",
+            role_code="backend_dev",
+            estimated_hours=Decimal("100"),
+            dependencies=["Step 2"],
+        ),
+    ]
+    out_seq = calculate_project_estimate(
+        engine_input=CostEngineInput(
+            category="SaaS Development",
+            region="India",
+            city="Bengaluru",
+            rate_type="agency",
+            currency="INR",
+            explicit_tasks=sequential_tasks,
+        ),
+        rates_by_role=rates,
+        config_map=cfg,
+    )
+    assert out_seq.scenarios["expected"].timeline_weeks == Decimal("8.57")
+
+    # Verify estimation_config DB table has all 4 timeline keys with justifications
+    for key in (
+        "timeline_productive_hours_per_week",
+        "timeline_effective_team_size",
+        "timeline_parallelism_efficiency",
+        "timeline_min_weeks",
+    ):
+        row = db_session.scalar(select(EstimationConfig).where(EstimationConfig.config_key == key))
+        assert row is not None
+        assert row.justification
+        assert key in out_seq.config_snapshot
 
 
 def test_no_llm_or_random_imports_in_costing_module() -> None:

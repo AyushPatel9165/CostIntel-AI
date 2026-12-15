@@ -16,7 +16,7 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchEstimate, getStoredToken } from "@/lib/api";
+import { fetchEstimate } from "@/lib/api";
 import type { CostEstimate, ScenarioBreakdown } from "@/types/estimate";
 
 function formatCurrency(amount: number, currency: string): string {
@@ -38,10 +38,6 @@ export default function EstimateResultsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     async function load() {
       try {
         const data = await fetchEstimate(params.id);
@@ -115,6 +111,9 @@ export default function EstimateResultsPage() {
               Confidence: <strong className="uppercase">{estimate.confidence_level}</strong> (
               {estimate.data_coverage_pct}% coverage)
             </span>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/estimates/${estimate.id}/breakdown`}>Detailed Breakdown</Link>
+            </Button>
             <Button size="sm" asChild>
               <Link href="/projects/new">New Estimate</Link>
             </Button>

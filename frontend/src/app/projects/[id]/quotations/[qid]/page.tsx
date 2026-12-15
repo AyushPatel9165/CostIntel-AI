@@ -12,7 +12,6 @@ import {
   compareQuotation,
   fetchProjectQuotations,
   fetchQuotation,
-  getStoredToken,
   updateQuotation,
 } from "@/lib/api";
 import type { QuotationRecord } from "@/types/quotation";
@@ -27,10 +26,6 @@ export default function QuotationAnalysisPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     Promise.all([fetchQuotation(params.qid), fetchProjectQuotations(params.id)])
       .then(([q, list]) => {
         setQuote(q);

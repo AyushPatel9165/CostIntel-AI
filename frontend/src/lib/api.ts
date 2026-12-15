@@ -12,43 +12,73 @@ import type { ProjectRequirement, ScopeBreakdown, ScopeTask } from "@/types/requ
 import type { CompanyDetail, CompanyListResponse } from "@/types/company";
 import type { QuotationRecord, RiskFinding } from "@/types/quotation";
 import type { ChatMessageItem, ConversationDetail, ConversationItem } from "@/types/chat";
+import type { KnowledgeDocumentItem, KnowledgeSearchResult } from "@/types/knowledge";
+import type {
+  AdminOverviewResponse,
+  AuditLogItem,
+  DashboardSummary,
+  ProjectReportItem,
+} from "@/types/phase10";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const TOKEN_KEY = "costintel_access_token";
+const CSRF_COOKIE_NAME = "costintel_csrf_token";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
+let inMemoryCsrfToken: string | null = null;
+
+function readCsrfCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith(`${CSRF_COOKIE_NAME}=`));
+  return match ? decodeURIComponent(match.split("=").slice(1).join("=")) : null;
 }
 
-export function setStoredToken(token: string): void {
-  if (typeof window !== "undefined") {
-    window.localStorage.setItem(TOKEN_KEY, token);
-  }
+export function getCsrfToken(): string | null {
+  return inMemoryCsrfToken || readCsrfCookie();
 }
 
-export function clearStoredToken(): void {
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(TOKEN_KEY);
+export function setCsrfToken(token: string | null): void {
+  inMemoryCsrfToken = token;
+}
+
+export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = new Headers(options.headers || {});
+  if (UNSAFE_METHODS.has(method)) {
+    const csrf = getCsrfToken();
+    if (csrf && !headers.has("X-CSRF-Token")) {
+      headers.set("X-CSRF-Token", csrf);
+    }
   }
+  return fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await apiFetch(path, {
     ...options,
     headers,
   });
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/login") &&
+      !window.location.pathname.startsWith("/register")
+    ) {
+      inMemoryCsrfToken = null;
+      window.location.replace("/login");
+    }
     let message = `Request failed (${res.status})`;
     try {
       const data = await res.json();
@@ -65,10 +95,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export async function loginUser(email: string, password: string): Promise<AuthResponse> {
-  return request<AuthResponse>("/api/v1/auth/login", {
+  const res = await request<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  if (res.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
 }
 
 export async function registerUser(payload: {
@@ -79,14 +111,34 @@ export async function registerUser(payload: {
   country: string;
   city?: string;
 }): Promise<AuthResponse> {
-  return request<AuthResponse>("/api/v1/auth/register", {
+  const res = await request<AuthResponse>("/api/v1/auth/register", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  if (res.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
 }
 
-export async function fetchMe(): Promise<{ user: User; organization: Organization }> {
-  return request<{ user: User; organization: Organization }>("/api/v1/auth/me");
+export async function logoutUser(): Promise<void> {
+  try {
+    await request<{ status: string }>("/api/v1/auth/logout", { method: "POST" });
+  } finally {
+    setCsrfToken(null);
+  }
+}
+
+export async function fetchMe(): Promise<{
+  user: User;
+  organization: Organization;
+  csrf_token?: string;
+}> {
+  const res = await request<{
+    user: User;
+    organization: Organization;
+    csrf_token?: string;
+  }>("/api/v1/auth/me");
+  if (res.csrf_token) setCsrfToken(res.csrf_token);
+  return res;
 }
 
 export async function fetchProjects(): Promise<Project[]> {
@@ -144,10 +196,8 @@ export async function fetchImportBatches(): Promise<ImportBatchRecord[]> {
 }
 
 export async function uploadCsvImport(formData: FormData): Promise<ImportBatchRecord> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/api/v1/admin/imports/csv`, {
+  const res = await apiFetch("/api/v1/admin/imports/csv", {
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
   if (!res.ok) {
@@ -244,10 +294,8 @@ export async function compareCompanies(companyIds: string[]): Promise<CompanyDet
 }
 
 export async function uploadCompanyCsv(formData: FormData): Promise<ImportBatchRecord> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/api/v1/admin/companies/imports/csv`, {
+  const res = await apiFetch("/api/v1/admin/companies/imports/csv", {
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
   if (!res.ok) {
@@ -261,10 +309,8 @@ export async function uploadQuotationFile(
   projectId: string,
   formData: FormData
 ): Promise<QuotationRecord> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/api/v1/projects/${projectId}/quotations/upload`, {
+  const res = await apiFetch(`/api/v1/projects/${projectId}/quotations/upload`, {
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
   if (!res.ok) {
@@ -336,10 +382,8 @@ export async function fetchConversationDetail(id: string): Promise<ConversationD
 }
 
 export async function deleteConversation(id: string): Promise<void> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/api/v1/conversations/${id}`, {
+  const res = await apiFetch(`/api/v1/conversations/${id}`, {
     method: "DELETE",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new Error(`Delete failed (${res.status})`);
 }
@@ -348,10 +392,8 @@ export async function attachQuotationInChat(
   conversationId: string,
   formData: FormData
 ): Promise<ChatMessageItem> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/api/v1/conversations/${conversationId}/attach`, {
+  const res = await apiFetch(`/api/v1/conversations/${conversationId}/attach`, {
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
   if (!res.ok) {
@@ -363,4 +405,135 @@ export async function attachQuotationInChat(
 
 export function getApiBase(): string {
   return API_BASE;
+}
+
+export async function fetchKnowledgeDocuments(): Promise<KnowledgeDocumentItem[]> {
+  return request<KnowledgeDocumentItem[]>("/api/v1/knowledge/documents");
+}
+
+export async function uploadKnowledgeDocument(formData: FormData): Promise<KnowledgeDocumentItem> {
+  const res = await apiFetch("/api/v1/admin/knowledge/documents", {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.detail || `Knowledge ingest failed (${res.status})`);
+  }
+  return res.json() as Promise<KnowledgeDocumentItem>;
+}
+
+export async function deleteKnowledgeDocument(docId: string): Promise<void> {
+  const res = await apiFetch(`/api/v1/admin/knowledge/documents/${docId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+}
+
+export async function searchKnowledge(
+  query: string,
+  topK = 5
+): Promise<KnowledgeSearchResult> {
+  return request<KnowledgeSearchResult>("/api/v1/knowledge/search", {
+    method: "POST",
+    body: JSON.stringify({ query, top_k: topK }),
+  });
+}
+
+export async function fetchDashboardSummary(): Promise<DashboardSummary> {
+  return request<DashboardSummary>("/api/v1/dashboard/summary");
+}
+
+export async function fetchProject(projectId: string): Promise<Project> {
+  return request<Project>(`/api/v1/projects/${projectId}`);
+}
+
+export async function fetchProjectReports(projectId: string): Promise<ProjectReportItem[]> {
+  return request<ProjectReportItem[]>(`/api/v1/projects/${projectId}/reports`);
+}
+
+export async function generateProjectReport(
+  projectId: string,
+  format: "pdf" | "excel",
+  estimateId?: string
+): Promise<ProjectReportItem> {
+  return request<ProjectReportItem>(`/api/v1/projects/${projectId}/reports/${format}`, {
+    method: "POST",
+    body: JSON.stringify(estimateId ? { estimate_id: estimateId } : {}),
+  });
+}
+
+export async function downloadProjectReport(reportId: string, filename: string): Promise<void> {
+  const res = await apiFetch(`/api/v1/reports/${reportId}/download`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.detail || `Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function updateMyProfile(payload: {
+  full_name?: string;
+  llm_consent_default?: boolean;
+  default_region?: string;
+  default_city?: string;
+  default_rate_type?: string;
+}): Promise<User> {
+  return request<User>("/api/v1/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function changeMyPassword(
+  current_password: string,
+  new_password: string
+): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password, new_password }),
+  });
+}
+
+export async function fetchOrgUsers(): Promise<User[]> {
+  return request<User[]>("/api/v1/organizations/users");
+}
+
+export async function updateOrgUserRole(
+  userId: string,
+  role: User["role"]
+): Promise<User> {
+  return request<User>(`/api/v1/organizations/users/${userId}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function fetchAuditLogs(params?: {
+  action?: string;
+  user_id?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+}): Promise<AuditLogItem[]> {
+  const qs = new URLSearchParams();
+  if (params?.action) qs.set("action", params.action);
+  if (params?.user_id) qs.set("user_id", params.user_id);
+  if (params?.date_from) qs.set("date_from", params.date_from);
+  if (params?.date_to) qs.set("date_to", params.date_to);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return request<AuditLogItem[]>(`/api/v1/audit-logs${suffix}`);
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
+  return request<AdminOverviewResponse>("/api/v1/admin/overview");
 }

@@ -43,10 +43,17 @@ def test_register_and_login_flow(client: TestClient) -> None:
     assert login_res.status_code == 200
     token = login_res.json()["access_token"]
 
-    # /auth/me succeeds with valid token and fails without token
+    # Cookie-authenticated /auth/me succeeds and returns csrf_token
+    me_cookie = client.get("/api/v1/auth/me")
+    assert me_cookie.status_code == 200
+    assert me_cookie.json()["csrf_token"]
+
+    # Clearing cookies without Bearer token must return 401
+    client.cookies.clear()
     me_unauth = client.get("/api/v1/auth/me")
     assert me_unauth.status_code == 401
 
+    # Bearer fallback also succeeds
     me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me_res.status_code == 200
     assert me_res.json()["user"]["email"] == "founder@acme.in"

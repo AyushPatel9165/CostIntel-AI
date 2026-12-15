@@ -20,14 +20,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  apiFetch,
   attachQuotationInChat,
   createConversation,
   deleteConversation,
   fetchConversationDetail,
   fetchConversations,
   fetchProjects,
-  getApiBase,
-  getStoredToken,
 } from "@/lib/api";
 import type { Project } from "@/types/auth";
 import type { ChatMessageItem, ConversationItem } from "@/types/chat";
@@ -67,10 +66,6 @@ export default function ChatbotWorkspacePage() {
   }
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     Promise.all([fetchConversations(), fetchProjects()])
       .then(([convs, projs]) => {
         setConversations(convs);
@@ -138,12 +133,10 @@ export default function ChatbotWorkspacePage() {
       setMessages((prev) => [...prev, optimisticUser]);
       if (!textOverride) setInput("");
 
-      const token = getStoredToken();
-      const res = await fetch(`${getApiBase()}/api/v1/conversations/${convId}/messages?stream=true`, {
+      const res = await apiFetch(`/api/v1/conversations/${convId}/messages?stream=true`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ content: msgText, llm_consent_given: llmConsent }),
       });
@@ -432,9 +425,41 @@ export default function ChatbotWorkspacePage() {
               )}
 
               {m.sources && m.sources.length > 0 && (
-                <div className="mt-3 border-t pt-2 text-xs text-slate-500">
-                  <strong>Sources:</strong>{" "}
-                  {m.sources.map((s) => `${s.label} [${s.id.slice(0, 8)}]`).join(" · ")}
+                <div className="mt-3 space-y-1 border-t pt-2 text-xs text-slate-500">
+                  <div className="font-semibold text-slate-600">Source Citations:</div>
+                  <div className="flex flex-wrap gap-2">
+                    {m.sources.map((s, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 rounded border bg-slate-50 px-2 py-0.5 text-slate-700"
+                      >
+                        <span>{s.label}</span>
+                        {s.is_demo && (
+                          <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                            DEMO
+                          </span>
+                        )}
+                        {s.verification_status && (
+                          <span className="text-[10px] uppercase text-slate-500">
+                            [{s.verification_status}]
+                          </span>
+                        )}
+                        {s.retrieved_at && (
+                          <span className="text-[10px] text-slate-400">({s.retrieved_at})</span>
+                        )}
+                        {s.source_url && (
+                          <a
+                            href={s.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline"
+                          >
+                            source
+                          </a>
+                        )}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

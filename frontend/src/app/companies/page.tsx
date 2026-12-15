@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fetchCompanies, getStoredToken } from "@/lib/api";
+import { fetchCompanies } from "@/lib/api";
 import type { CompanySummary } from "@/types/company";
 
 export default function CompanyDiscoveryPage() {
@@ -45,10 +45,6 @@ export default function CompanyDiscoveryPage() {
   }
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);

@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchProjectRisks, getStoredToken } from "@/lib/api";
+import { fetchProjectRisks } from "@/lib/api";
 import type { RiskFinding } from "@/types/quotation";
 
 export default function ProjectRisksPage() {
@@ -16,10 +16,6 @@ export default function ProjectRisksPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     fetchProjectRisks(params.id)
       .then(setRisks)
       .finally(() => setLoading(false));

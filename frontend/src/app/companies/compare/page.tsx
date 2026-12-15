@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { compareCompanies, getStoredToken } from "@/lib/api";
+import { compareCompanies } from "@/lib/api";
 import type { CompanyDetail } from "@/types/company";
 
 function CompareContent() {
@@ -17,10 +17,6 @@ function CompareContent() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     const ids = (searchParams.get("ids") || "").split(",").filter(Boolean);
     if (ids.length < 2) {
       setError("Select 2 to 5 companies from Discovery to compare.");

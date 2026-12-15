@@ -209,9 +209,9 @@ class GeminiProvider(LLMProvider):
 
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.0-flash") -> None:
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite") -> None:
         self._api_key = api_key
-        self._model = model
+        self._model = model.strip().removeprefix("models/")
 
     def analyze_requirements(
         self, description: str, answers: Optional[Dict[str, str]] = None

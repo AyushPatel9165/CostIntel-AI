@@ -246,6 +246,11 @@ def calculate_project_estimate(
     base_monthly_monitoring = _cfg(config_map, "monthly_monitoring_base_amount", "3000.00")
     base_monthly_support = _cfg(config_map, "monthly_support_base_amount", "10000.00")
 
+    productive_hrs_per_week = _cfg(config_map, "timeline_productive_hours_per_week", "35.00")
+    effective_team_size = _cfg(config_map, "timeline_effective_team_size", "3.00")
+    parallelism_efficiency = _cfg(config_map, "timeline_parallelism_efficiency", "0.80")
+    min_timeline_weeks = _cfg(config_map, "timeline_min_weeks", "1.00")
+
     # Adjust baseline infra/API amounts deterministically if currency is USD vs INR
     currency_scale = Decimal("0.012") if engine_input.currency.upper() == "USD" else Decimal("1.00")
 
@@ -376,8 +381,53 @@ def calculate_project_estimate(
         annual_maintenance = _q2(dev_cost * annual_maint_ratio)
         annual_cost = _q2((Decimal("12") * recurring_monthly_cost) + annual_maintenance)
 
-        # Assume 35 productive hrs/week per 3-person effective squad (105 hrs/week)
-        timeline_weeks = max(Decimal("1.0"), _q2(total_hours / Decimal("105.0")))
+        # Dependency-aware critical-path + parallel capacity timeline
+        task_hours_map = {t.title: t.scenario_hours for t in wbs_lines}
+        task_deps_map = {t.title: t.dependencies for t in wbs_lines}
+        memo_cp: Dict[str, Decimal] = {}
+        visiting: set[str] = set()
+
+        def _longest_chain(title: str) -> Decimal:
+            if title in memo_cp:
+                return memo_cp[title]
+            if title in visiting:
+                return task_hours_map.get(title, Decimal("0.00"))
+            visiting.add(title)
+            dep_max = Decimal("0.00")
+            for dep in task_deps_map.get(title, []):
+                if dep in task_hours_map:
+                    dep_max = max(dep_max, _longest_chain(dep))
+            visiting.remove(title)
+            total_chain = task_hours_map.get(title, Decimal("0.00")) + dep_max
+            memo_cp[title] = total_chain
+            return total_chain
+
+        critical_path_hours = max(
+            (_longest_chain(t.title) for t in wbs_lines),
+            default=Decimal("0.00"),
+        )
+        effective_weekly_capacity = (
+            productive_hrs_per_week * effective_team_size * parallelism_efficiency
+        )
+        effort_weeks = (
+            _q2(total_hours / effective_weekly_capacity)
+            if effective_weekly_capacity > 0
+            else min_timeline_weeks
+        )
+        critical_path_weeks = (
+            _q2(critical_path_hours / productive_hrs_per_week)
+            if productive_hrs_per_week > 0
+            else min_timeline_weeks
+        )
+        timeline_weeks = max(min_timeline_weeks, effort_weeks, critical_path_weeks)
+
+        scenario_assumptions = list(assumptions) + [
+            (
+                f"Timeline: max(min={min_timeline_weeks}w, effort={effort_weeks}w "
+                f"[{total_hours}h / ({productive_hrs_per_week}h/wk x {effective_team_size} devs x {parallelism_efficiency} efficiency)], "
+                f"critical_path={critical_path_weeks}w [{critical_path_hours}h / {productive_hrs_per_week}h/wk]) = {timeline_weeks}w."
+            )
+        ]
 
         scenarios[name] = ScenarioBreakdown(
             scenario=name,
@@ -404,7 +454,7 @@ def calculate_project_estimate(
             recurring_monthly_cost=recurring_monthly_cost,
             annual_maintenance=annual_maintenance,
             annual_cost=annual_cost,
-            assumptions=assumptions,
+            assumptions=scenario_assumptions,
             wbs_tasks=wbs_lines,
         )
 

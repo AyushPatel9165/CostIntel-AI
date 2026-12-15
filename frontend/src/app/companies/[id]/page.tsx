@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchCompanyProfile, getStoredToken } from "@/lib/api";
+import { fetchCompanyProfile } from "@/lib/api";
 import type { CompanyDetail } from "@/types/company";
 
 function ProvenanceBadge({ status }: { status: string }) {
@@ -31,10 +31,6 @@ export default function CompanyProfilePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     fetchCompanyProfile(params.id)
       .then(setCompany)
       .catch((err) => setError(err instanceof Error ? err.message : "Company not found"))

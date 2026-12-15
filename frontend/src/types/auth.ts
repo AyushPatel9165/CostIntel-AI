@@ -15,12 +15,17 @@ export interface User {
   full_name: string;
   role: "owner" | "admin" | "analyst" | "member" | "viewer";
   is_active: boolean;
+  llm_consent_default: boolean;
+  default_region: string;
+  default_city: string | null;
+  default_rate_type: "employee" | "freelancer" | "agency" | "consulting" | "enterprise";
   created_at: string;
 }
 
 export interface AuthResponse {
   access_token: string;
   token_type: string;
+  csrf_token?: string;
   user: User;
   organization: Organization;
 }
