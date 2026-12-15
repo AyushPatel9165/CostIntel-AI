@@ -22,6 +22,7 @@ from app.models.costing import (
     RateType,
     RegionalRate,
 )
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument, RetrievalLog
 from app.models.organization import Organization
 from app.models.pricing_data import (
     CloudPricing,
@@ -37,6 +38,7 @@ from app.models.quotation import (
     RiskFinding,
     UploadedDocument,
 )
+from app.models.report import ProjectReport
 from app.models.user import User, UserRole
 
 __all__ = [
@@ -59,11 +61,14 @@ __all__ = [
     "EstimationConfig",
     "ExchangeRate",
     "ImportBatch",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
     "LlmApiPricing",
     "Organization",
     "PricingSource",
     "Project",
     "ProjectModule",
+    "ProjectReport",
     "ProjectRequirement",
     "ProjectStatus",
     "ProjectTask",
@@ -71,6 +76,7 @@ __all__ = [
     "QuotationLineItem",
     "RateType",
     "RegionalRate",
+    "RetrievalLog",
     "RiskFinding",
     "UploadedDocument",
     "User",

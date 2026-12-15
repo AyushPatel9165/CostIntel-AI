@@ -1,6 +1,6 @@
 import enum
 import uuid
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import Boolean, Enum as SAEnum, ForeignKey, Index, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -43,6 +43,10 @@ class User(TimestampMixin, Base):
         default=UserRole.MEMBER,
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    llm_consent_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    default_region: Mapped[str] = mapped_column(String(100), nullable=False, default="India")
+    default_city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    default_rate_type: Mapped[str] = mapped_column(String(50), nullable=False, default="agency")
 
     organization: Mapped["Organization"] = relationship("Organization", back_populates="users")
     created_projects: Mapped[List["Project"]] = relationship(

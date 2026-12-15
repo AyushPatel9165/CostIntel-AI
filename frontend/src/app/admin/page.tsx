@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, RotateCcw, Upload } from "lucide-react";
+import { AdminGovernanceTabs } from "@/components/AdminGovernanceTabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,6 @@ import {
   fetchExchangeRates,
   fetchImportBatches,
   fetchPricingSources,
-  getStoredToken,
   rollbackImportBatch,
   uploadCsvImport,
 } from "@/lib/api";
@@ -72,10 +72,6 @@ export default function AdminDataPage() {
   }
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     loadAll();
   }, [router]);
 
@@ -125,17 +121,22 @@ export default function AdminDataPage() {
             </Button>
             <div>
               <h1 className="text-xl font-semibold text-slate-900">
-                Admin Data & Source Management
+                Admin Dashboard & Data Management
               </h1>
               <p className="text-xs text-slate-500">
-                Manage verified pricing sources, CSV dataset imports with dry-run & rollback, and timestamped exchange rates.
+                Organization users, audit logs, data freshness, source verification, and CSV pricing imports.
               </p>
             </div>
           </div>
 
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/benchmarks">Market Benchmark Explorer</Link>
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/admin/knowledge">Knowledge Base (RAG)</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/benchmarks">Market Benchmark Explorer</Link>
+            </Button>
+          </div>
         </div>
 
         {error && (
@@ -143,6 +144,8 @@ export default function AdminDataPage() {
             {error}
           </div>
         )}
+
+        <AdminGovernanceTabs />
 
         <Card>
           <CardHeader>
