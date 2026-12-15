@@ -237,3 +237,7 @@ backend/storage/
 backend/data/*.db
 backend/data/private_uploads/
 backend/data/uploads/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
