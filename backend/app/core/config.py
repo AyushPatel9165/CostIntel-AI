@@ -1,6 +1,10 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_SQLITE_DB = (_BACKEND_DIR / "data" / "local.db").as_posix()
 
 
 class Settings(BaseSettings):
@@ -17,7 +21,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
 
-    DATABASE_URL: str = "postgresql+psycopg://costintel:costintel@localhost:5432/costintel"
+    DATABASE_URL: str = f"sqlite+pysqlite:///{_DEFAULT_SQLITE_DB}"
 
     JWT_SECRET_KEY: str = "change-me-in-production-use-32-plus-random-chars"
     JWT_ALGORITHM: str = "HS256"

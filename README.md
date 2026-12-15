@@ -15,6 +15,31 @@ Independent, deterministic, bottom-up IT & AI project cost estimation and vendor
 
 See [docs/PROJECT_SPEC.md](./docs/PROJECT_SPEC.md) and [docs/IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for full details.
 
+## Run without Docker (Local SQLite + Dev Servers)
+
+If Docker Desktop is unavailable or disk space is limited, you can run CostIntel AI locally using `.venv` and SQLite (`backend/data/local.db` by default; set `DATABASE_URL` to use PostgreSQL):
+
+```powershell
+# Start backend (port 8000) and frontend (port 3000) with migrations + seed
+.\run-local.ps1
+
+# Stop both local servers
+.\stop-local.ps1
+```
+
+Manual local startup:
+```powershell
+# Backend (uses backend/data/local.db if DATABASE_URL is not set)
+cd backend
+..\.venv\Scripts\alembic.exe upgrade head
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# Frontend (in another terminal)
+cd frontend
+$env:NEXT_PUBLIC_API_URL="http://localhost:8000"
+npm run dev
+```
+
 ## Quick Start (Docker Compose)
 
 1. Copy environment variables:

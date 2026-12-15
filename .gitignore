@@ -229,3 +229,7 @@ node_modules/
 # Runtime uploads
 backend/data/private_uploads/
 backend/data/uploads/imports/
+
+backend/data/*.db
+backend/data/private_uploads/
+backend/data/uploads/

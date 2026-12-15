@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -9,6 +10,10 @@ from app.models import Base  # noqa: F401 - ensures all models are registered
 config = context.config
 settings = get_settings()
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+
+if settings.DATABASE_URL.startswith("sqlite") and ":memory:" not in settings.DATABASE_URL:
+    db_file = settings.DATABASE_URL.split("///", 1)[-1]
+    Path(db_file).parent.mkdir(parents=True, exist_ok=True)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -39,7 +44,11 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=(connection.dialect.name == "sqlite"),
+        )
 
         with context.begin_transaction():
             context.run_migrations()

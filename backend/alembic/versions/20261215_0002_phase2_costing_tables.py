@@ -262,4 +262,5 @@ def downgrade() -> None:
     op.drop_table("developer_roles")
 
     op.drop_table("pricing_sources")
-    sa.Enum(name="rate_type").drop(op.get_bind(), checkfirst=True)
+    if op.get_bind().dialect.name == "postgresql":
+        sa.Enum(name="rate_type").drop(op.get_bind(), checkfirst=True)

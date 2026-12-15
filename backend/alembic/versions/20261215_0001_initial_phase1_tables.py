@@ -135,5 +135,6 @@ def downgrade() -> None:
     op.drop_index("ix_organizations_slug", table_name="organizations")
     op.drop_table("organizations")
 
-    sa.Enum(name="project_status").drop(op.get_bind(), checkfirst=True)
-    sa.Enum(name="user_role").drop(op.get_bind(), checkfirst=True)
+    if op.get_bind().dialect.name == "postgresql":
+        sa.Enum(name="project_status").drop(op.get_bind(), checkfirst=True)
+        sa.Enum(name="user_role").drop(op.get_bind(), checkfirst=True)
