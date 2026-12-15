@@ -12,6 +12,7 @@ from app.models.quotation import Quotation, RiskFinding
 from app.models.user import User
 from app.services.company_scoring import compute_company_score, load_company_weights
 from app.services.cost_estimation_service import create_and_persist_estimate
+from app.services.rag_service import BaseEmbedder, search_knowledge
 from app.services.requirement_service import (
     analyze_project_requirements,
     generate_or_update_scope,
@@ -277,3 +278,60 @@ def tool_risk_analysis(
     }
     sources = [{"type": "risk_findings", "id": str(project.id), "label": f"{len(risks)} RiskFinding(s)"}]
     return out, sources, {}
+
+
+def tool_market_research(
+    db: Session,
+    *,
+    user: User,
+    query: str,
+    embedder: Optional[BaseEmbedder] = None,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]]:
+    resp = search_knowledge(
+        db,
+        query=query,
+        organization_id=user.organization_id,
+        user_id=user.id,
+        top_k=3,
+        embedder=embedder,
+    )
+    if not resp.found:
+        return {
+            "available": False,
+            "mode": resp.mode,
+            "semantic_available": resp.semantic_available,
+            "message": "No relevant match found in verified sources.",
+        }, [], {}
+
+    formatted_hits = [
+        {
+            "document_id": h.document_id,
+            "title": h.title,
+            "source_url": h.source_url,
+            "retrieved_at": h.retrieved_at,
+            "verification_status": h.verification_status,
+            "is_demo": h.is_demo,
+            "page_or_section": h.page_or_section,
+            "score": h.score,
+            "excerpt": sanitize_untrusted_text(h.chunk_text),
+        }
+        for h in resp.hits
+    ]
+    sources = [
+        {
+            "type": "knowledge_document",
+            "id": h.document_id,
+            "label": h.title,
+            "source_url": h.source_url,
+            "retrieved_at": h.retrieved_at,
+            "verification_status": h.verification_status,
+            "is_demo": h.is_demo,
+        }
+        for h in resp.hits
+    ]
+    return {
+        "available": True,
+        "mode": resp.mode,
+        "semantic_available": resp.semantic_available,
+        "hits": formatted_hits,
+    }, sources, {}

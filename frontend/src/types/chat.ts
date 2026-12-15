@@ -2,6 +2,10 @@ export interface ChatSource {
   type: string;
   id: string;
   label: string;
+  source_url?: string;
+  retrieved_at?: string;
+  verification_status?: string;
+  is_demo?: boolean;
 }
 
 export interface ChatMessageItem {
