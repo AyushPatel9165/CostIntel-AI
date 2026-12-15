@@ -1,0 +1,433 @@
+from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Dict, List, Optional
+
+from app.costing.wbs import build_deterministic_wbs
+
+
+def _q2(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+class MissingRateError(Exception):
+    """Raised in strict mode when one or more required role rates are absent from DB."""
+
+    def __init__(self, missing_roles: List[str]) -> None:
+        self.missing_roles = missing_roles
+        super().__init__(f"Missing regional rates for roles: {', '.join(missing_roles)}")
+
+
+@dataclass(frozen=True)
+class ConfigItem:
+    key: str
+    value: Decimal
+    unit: str
+    justification: str
+
+
+@dataclass(frozen=True)
+class RateEntry:
+    role_code: str
+    role_name: str
+    hourly_rate: Decimal
+    currency: str
+    source_label: str
+    is_demo: bool
+    matched_city: Optional[str] = None
+    verification_status: str = "verified"
+    source_url: Optional[str] = None
+    collection_date: Optional[str] = None
+    fallback_used: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TaskInput:
+    title: str
+    role_code: str
+    estimated_hours: Decimal
+    complexity: str = "medium"
+    risk_allowance_hours: Decimal = Decimal("0.00")
+    infrastructure_requirement: str = "Standard"
+    dependencies: List[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CostEngineInput:
+    category: str
+    region: str
+    city: Optional[str]
+    rate_type: str
+    currency: str
+    complexity_level: str = "medium"
+    security_level: str = "standard"
+    data_volume: str = "medium"
+    modules: List[str] = field(default_factory=list)
+    integrations: List[str] = field(default_factory=list)
+    explicit_tasks: Optional[List[TaskInput]] = None
+    strict_rates: bool = False
+
+
+@dataclass(frozen=True)
+class TaskLineResult:
+    title: str
+    role_code: str
+    role_name: str
+    complexity: str
+    base_hours: Decimal
+    scenario_hours: Decimal
+    risk_allowance_hours: Decimal
+    hourly_rate: Decimal
+    line_cost: Decimal
+    rate_source: str
+    verification_status: str
+    source_url: Optional[str]
+    is_demo: bool
+    rate_missing: bool
+    infrastructure_requirement: str
+    dependencies: List[str]
+
+
+@dataclass(frozen=True)
+class ScenarioBreakdown:
+    scenario: str
+    hours_factor: Decimal
+    total_hours: Decimal
+    timeline_weeks: Decimal
+    development_cost: Decimal
+    infrastructure_setup: Decimal
+    software_licenses: Decimal
+    third_party_services: Decimal
+    qa_and_testing: Decimal
+    project_management: Decimal
+    deployment: Decimal
+    subtotal_before_contingency: Decimal
+    contingency: Decimal
+    taxable_base: Decimal
+    applicable_taxes: Decimal
+    total_project_cost: Decimal
+    monthly_cloud: Decimal
+    monthly_apis: Decimal
+    monthly_subscriptions: Decimal
+    monthly_monitoring: Decimal
+    monthly_support: Decimal
+    recurring_monthly_cost: Decimal
+    annual_maintenance: Decimal
+    annual_cost: Decimal
+    assumptions: List[str]
+    wbs_tasks: List[TaskLineResult]
+
+
+@dataclass(frozen=True)
+class CostEngineOutput:
+    engine_version: str
+    currency: str
+    region: str
+    city: Optional[str]
+    rate_type: str
+    confidence_level: str
+    data_coverage_pct: Decimal
+    uses_demo_rates: bool
+    missing_rates: List[str]
+    warnings: List[str]
+    scenarios: Dict[str, ScenarioBreakdown]
+    config_snapshot: Dict[str, Dict[str, Any]]
+
+
+def _cfg(config_map: Dict[str, ConfigItem], key: str, default: str) -> Decimal:
+    item = config_map.get(key)
+    return item.value if item is not None else Decimal(default)
+
+
+def _tax_key_for_region(region: str) -> str:
+    return "tax_rate_india_gst" if region.strip().lower() == "india" else "tax_rate_default"
+
+
+def calculate_project_estimate(
+    *,
+    engine_input: CostEngineInput,
+    rates_by_role: Dict[str, RateEntry],
+    config_map: Dict[str, ConfigItem],
+) -> CostEngineOutput:
+    """Pure deterministic bottom-up project cost calculation engine.
+
+    Implements Section 3.4 & 3.5 formulas from docs/PROJECT_SPEC.md with zero LLM or random usage.
+    """
+    if engine_input.explicit_tasks is not None and len(engine_input.explicit_tasks) > 0:
+        raw_tasks = engine_input.explicit_tasks
+    else:
+        templates = build_deterministic_wbs(
+            category=engine_input.category,
+            modules=engine_input.modules,
+            integrations=engine_input.integrations,
+            complexity_level=engine_input.complexity_level,
+            security_level=engine_input.security_level,
+            data_volume=engine_input.data_volume,
+        )
+        raw_tasks = [
+            TaskInput(
+                title=t.title,
+                role_code=t.role_code,
+                estimated_hours=t.base_hours,
+                complexity=t.complexity,
+                risk_allowance_hours=t.risk_allowance_hours,
+                infrastructure_requirement=t.infrastructure_requirement,
+                dependencies=t.dependencies,
+            )
+            for t in templates
+        ]
+
+    missing_roles: List[str] = []
+    uses_demo = False
+    resolved_roles_count = 0
+    unique_roles = {t.role_code for t in raw_tasks}
+    fallback_warnings: List[str] = []
+    verification_statuses: set[str] = set()
+
+    for role_code in sorted(unique_roles):
+        rate = rates_by_role.get(role_code)
+        if rate is None:
+            missing_roles.append(role_code)
+        else:
+            resolved_roles_count += 1
+            verification_statuses.add(rate.verification_status)
+            if rate.is_demo:
+                uses_demo = True
+            if rate.fallback_used:
+                fallback_warnings.append(rate.fallback_used)
+
+    if missing_roles and engine_input.strict_rates:
+        raise MissingRateError(missing_roles)
+
+    coverage_pct = (
+        _q2((Decimal(resolved_roles_count) / Decimal(len(unique_roles))) * Decimal("100"))
+        if unique_roles
+        else Decimal("0.00")
+    )
+
+    warnings: List[str] = []
+    if uses_demo:
+        warnings.append(
+            "DEMO - UNVERIFIED rates were used. Cost figures are placeholder estimates for "
+            "development/testing only and do not represent verified market benchmarks."
+        )
+    warnings.extend(fallback_warnings)
+    if missing_roles:
+        warnings.append(
+            f"Missing regional rates for roles ({', '.join(missing_roles)}) in "
+            f"{engine_input.city or engine_input.region} ({engine_input.rate_type}, "
+            f"{engine_input.currency}). Affected tasks were priced at 0 rather than guessed."
+        )
+
+    if (
+        missing_roles
+        or uses_demo
+        or coverage_pct < Decimal("70.00")
+        or "estimated" in verification_statuses
+    ):
+        confidence_level = "low"
+    elif coverage_pct == Decimal("100.00") and verification_statuses == {"verified"}:
+        confidence_level = "high"
+    else:
+        confidence_level = "medium"
+
+    qa_ratio = _cfg(config_map, "qa_ratio", "0.15")
+    pm_ratio = _cfg(config_map, "pm_ratio", "0.12")
+    deployment_ratio = _cfg(config_map, "deployment_ratio", "0.05")
+    annual_maint_ratio = _cfg(config_map, "annual_maintenance_ratio", "0.18")
+    tax_key = _tax_key_for_region(engine_input.region)
+    tax_rate = _cfg(config_map, tax_key, "0.18" if tax_key == "tax_rate_india_gst" else "0.00")
+
+    base_infra_setup = _cfg(config_map, "infra_setup_base_amount", "25000.00")
+    base_licenses = _cfg(config_map, "software_licenses_base_amount", "15000.00")
+    base_third_party_per_int = _cfg(config_map, "third_party_per_integration_amount", "10000.00")
+    base_monthly_cloud = _cfg(config_map, "monthly_cloud_base_amount", "12000.00")
+    base_monthly_apis = _cfg(config_map, "monthly_apis_base_amount", "6000.00")
+    base_monthly_subs = _cfg(config_map, "monthly_subscriptions_base_amount", "4000.00")
+    base_monthly_monitoring = _cfg(config_map, "monthly_monitoring_base_amount", "3000.00")
+    base_monthly_support = _cfg(config_map, "monthly_support_base_amount", "10000.00")
+
+    # Adjust baseline infra/API amounts deterministically if currency is USD vs INR
+    currency_scale = Decimal("0.012") if engine_input.currency.upper() == "USD" else Decimal("1.00")
+
+    scenario_specs = [
+        (
+            "minimum",
+            _cfg(config_map, "scenario_min_hours_factor", "0.80"),
+            _cfg(config_map, "contingency_min", "0.05"),
+            Decimal("0.75"),
+            [
+                "Lean scope: core MVP features only with minimal customization.",
+                "Hours scaled by scenario_min_hours_factor (0.80) excluding risk buffer.",
+                "Minimum contingency (5%) and baseline single-region cloud footprint.",
+            ],
+        ),
+        (
+            "expected",
+            _cfg(config_map, "scenario_expected_hours_factor", "1.00"),
+            _cfg(config_map, "contingency_expected", "0.15"),
+            Decimal("1.00"),
+            [
+                "Fair market scope: full functional modules, standard testing and documentation.",
+                "Hours use baseline WBS (1.00x) plus 50% of task risk allowance.",
+                "Standard contingency (15%) and production-ready cloud + monitoring setup.",
+            ],
+        ),
+        (
+            "premium",
+            _cfg(config_map, "scenario_premium_hours_factor", "1.30"),
+            _cfg(config_map, "contingency_premium", "0.25"),
+            Decimal("1.50"),
+            [
+                "Enterprise scope: high-availability architecture, hardened security, full observability.",
+                "Hours scaled by scenario_premium_hours_factor (1.30) plus 100% of task risk allowance.",
+                "Enterprise contingency (25%) and redundant multi-AZ infrastructure + SLA support.",
+            ],
+        ),
+    ]
+
+    scenarios: Dict[str, ScenarioBreakdown] = {}
+    for name, hours_factor, contingency_ratio, infra_tier_factor, assumptions in scenario_specs:
+        wbs_lines: List[TaskLineResult] = []
+        dev_cost = Decimal("0.00")
+        total_hours = Decimal("0.00")
+
+        for task in raw_tasks:
+            rate = rates_by_role.get(task.role_code)
+            rate_missing = rate is None
+            hourly_rate = rate.hourly_rate if rate is not None else Decimal("0.00")
+            role_name = rate.role_name if rate is not None else task.role_code
+            rate_source = rate.source_label if rate is not None else "MISSING_RATE"
+            verif_status = rate.verification_status if rate is not None else "missing"
+            src_url = rate.source_url if rate is not None else None
+            is_demo_rate = rate.is_demo if rate is not None else False
+
+            if name == "minimum":
+                risk_hrs = Decimal("0.00")
+            elif name == "expected":
+                risk_hrs = _q2(task.risk_allowance_hours * Decimal("0.50"))
+            else:
+                risk_hrs = task.risk_allowance_hours
+
+            scenario_hours = _q2((task.estimated_hours * hours_factor) + risk_hrs)
+            line_cost = _q2(scenario_hours * hourly_rate)
+
+            dev_cost = _q2(dev_cost + line_cost)
+            total_hours = _q2(total_hours + scenario_hours)
+
+            wbs_lines.append(
+                TaskLineResult(
+                    title=task.title,
+                    role_code=task.role_code,
+                    role_name=role_name,
+                    complexity=task.complexity,
+                    base_hours=task.estimated_hours,
+                    scenario_hours=scenario_hours,
+                    risk_allowance_hours=risk_hrs,
+                    hourly_rate=hourly_rate,
+                    line_cost=line_cost,
+                    rate_source=rate_source,
+                    verification_status=verif_status,
+                    source_url=src_url,
+                    is_demo=is_demo_rate,
+                    rate_missing=rate_missing,
+                    infrastructure_requirement=task.infrastructure_requirement,
+                    dependencies=task.dependencies,
+                )
+            )
+
+        infra_setup = _q2(base_infra_setup * currency_scale * infra_tier_factor)
+        software_licenses = _q2(base_licenses * currency_scale * infra_tier_factor)
+        third_party_services = _q2(
+            base_third_party_per_int
+            * Decimal(max(1, len(engine_input.integrations)))
+            * currency_scale
+            * infra_tier_factor
+        )
+        qa_and_testing = _q2(dev_cost * qa_ratio)
+        project_management = _q2(dev_cost * pm_ratio)
+        deployment = _q2(dev_cost * deployment_ratio)
+
+        subtotal_before_contingency = _q2(
+            dev_cost
+            + infra_setup
+            + software_licenses
+            + third_party_services
+            + qa_and_testing
+            + project_management
+            + deployment
+        )
+        contingency = _q2(subtotal_before_contingency * contingency_ratio)
+        taxable_base = _q2(subtotal_before_contingency + contingency)
+        applicable_taxes = _q2(taxable_base * tax_rate)
+        total_project_cost = _q2(taxable_base + applicable_taxes)
+
+        monthly_cloud = _q2(base_monthly_cloud * currency_scale * infra_tier_factor)
+        monthly_apis = _q2(base_monthly_apis * currency_scale * infra_tier_factor)
+        monthly_subscriptions = _q2(base_monthly_subs * currency_scale * infra_tier_factor)
+        monthly_monitoring = _q2(base_monthly_monitoring * currency_scale * infra_tier_factor)
+        monthly_support = _q2(base_monthly_support * currency_scale * infra_tier_factor)
+        recurring_monthly_cost = _q2(
+            monthly_cloud
+            + monthly_apis
+            + monthly_subscriptions
+            + monthly_monitoring
+            + monthly_support
+        )
+        annual_maintenance = _q2(dev_cost * annual_maint_ratio)
+        annual_cost = _q2((Decimal("12") * recurring_monthly_cost) + annual_maintenance)
+
+        # Assume 35 productive hrs/week per 3-person effective squad (105 hrs/week)
+        timeline_weeks = max(Decimal("1.0"), _q2(total_hours / Decimal("105.0")))
+
+        scenarios[name] = ScenarioBreakdown(
+            scenario=name,
+            hours_factor=hours_factor,
+            total_hours=total_hours,
+            timeline_weeks=timeline_weeks,
+            development_cost=dev_cost,
+            infrastructure_setup=infra_setup,
+            software_licenses=software_licenses,
+            third_party_services=third_party_services,
+            qa_and_testing=qa_and_testing,
+            project_management=project_management,
+            deployment=deployment,
+            subtotal_before_contingency=subtotal_before_contingency,
+            contingency=contingency,
+            taxable_base=taxable_base,
+            applicable_taxes=applicable_taxes,
+            total_project_cost=total_project_cost,
+            monthly_cloud=monthly_cloud,
+            monthly_apis=monthly_apis,
+            monthly_subscriptions=monthly_subscriptions,
+            monthly_monitoring=monthly_monitoring,
+            monthly_support=monthly_support,
+            recurring_monthly_cost=recurring_monthly_cost,
+            annual_maintenance=annual_maintenance,
+            annual_cost=annual_cost,
+            assumptions=assumptions,
+            wbs_tasks=wbs_lines,
+        )
+
+    config_snapshot = {
+        k: {
+            "value": str(v.value),
+            "unit": v.unit,
+            "justification": v.justification,
+        }
+        for k, v in sorted(config_map.items())
+    }
+
+    return CostEngineOutput(
+        engine_version="deterministic-v1.0",
+        currency=engine_input.currency.upper(),
+        region=engine_input.region,
+        city=engine_input.city,
+        rate_type=engine_input.rate_type,
+        confidence_level=confidence_level,
+        data_coverage_pct=coverage_pct,
+        uses_demo_rates=uses_demo,
+        missing_rates=missing_roles,
+        warnings=warnings,
+        scenarios=scenarios,
+        config_snapshot=config_snapshot,
+    )

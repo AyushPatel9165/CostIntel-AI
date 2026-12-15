@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node.js / Next.js
+node_modules/
+.next/
+
+# Runtime uploads
+backend/data/private_uploads/
+backend/data/uploads/imports/

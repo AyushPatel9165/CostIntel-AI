@@ -1,0 +1,308 @@
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.costing.seed import ensure_phase2_seed_data
+from app.models.costing import DeveloperRole, PricingSource, RateType, RegionalRate
+
+
+def _register_owner(client: TestClient, email: str, org_name: str) -> dict:
+    res = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": "StrongPassword123!",
+            "full_name": "Org Owner",
+            "organization_name": org_name,
+            "country": "India",
+            "city": "Bengaluru",
+        },
+    )
+    assert res.status_code == 201
+    return res.json()
+
+
+def test_csv_validation_dry_run_commit_and_file_preserved(
+    client: TestClient, db_session: Session
+) -> None:
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "csv_owner@orga.in", "CSV Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    # Invalid CSV (bad currency + unknown role)
+    bad_csv = (
+        "role_code,region,city,rate_type,currency,unit,hourly_rate,source_name,source_url,"
+        "collection_date,effective_date,verification_status,is_demo\n"
+        "unknown_role,India,Bengaluru,agency,ZZZ,hourly,2500,Public Survey,https://example.com/1,"
+        "2026-12-01,2026-12-01,verified,false\n"
+    ).encode("utf-8")
+    bad_res = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "agency_rates", "dry_run": "true"},
+        files={"file": ("bad.csv", bad_csv, "text/csv")},
+    )
+    assert bad_res.status_code == 200
+    assert bad_res.json()["invalid_rows"] >= 1
+    assert len(bad_res.json()["row_errors"]) >= 1
+
+    # Valid CSV in dry_run mode
+    good_csv = (
+        "role_code,region,city,rate_type,currency,unit,hourly_rate,source_name,source_url,"
+        "collection_date,effective_date,verification_status,is_demo\n"
+        "backend_dev,India,Bengaluru,agency,INR,hourly,2600,NASSCOM Benchmark,https://nasscom.in/rates,"
+        "2026-12-01,2026-12-01,verified,false\n"
+    ).encode("utf-8")
+    dry_res = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "agency_rates", "dry_run": "true"},
+        files={"file": ("rates.csv", good_csv, "text/csv")},
+    )
+    assert dry_res.status_code == 200
+    dry_data = dry_res.json()
+    assert dry_data["status"] == "dry_run"
+    assert dry_data["valid_rows"] == 1
+    assert Path(dry_data["stored_file_path"]).exists()
+
+    # Dry-run should not have committed the non-demo rate
+    non_demo = client.get(
+        "/api/v1/benchmarks/rates?include_demo=false", headers=headers
+    ).json()
+    assert len(non_demo) == 0
+
+    # Commit mode
+    commit_res = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "agency_rates", "dry_run": "false"},
+        files={"file": ("rates.csv", good_csv, "text/csv")},
+    )
+    assert commit_res.status_code == 200
+    assert commit_res.json()["status"] == "committed"
+
+    non_demo_after = client.get(
+        "/api/v1/benchmarks/rates?include_demo=false", headers=headers
+    ).json()
+    assert len(non_demo_after) == 1
+    assert non_demo_after[0]["verification_status"] == "verified"
+
+    datasets = client.get("/api/v1/admin/datasets", headers=headers).json()
+    assert len(datasets) == 1
+    assert datasets[0]["record_count"] == 1
+
+
+def test_csv_import_rollback(client: TestClient, db_session: Session) -> None:
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "rb_owner@orga.in", "Rollback Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    csv_bytes = (
+        "role_code,region,city,rate_type,currency,unit,hourly_rate,source_name,source_url,"
+        "collection_date,effective_date,verification_status,is_demo\n"
+        "frontend_dev,India,Mumbai,freelancer,INR,hourly,1800,Freelance Index,https://example.com/fl,"
+        "2026-12-01,2026-12-01,third_party,false\n"
+    ).encode("utf-8")
+    imp = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "freelancer_rates", "dry_run": "false"},
+        files={"file": ("fl.csv", csv_bytes, "text/csv")},
+    ).json()
+    assert imp["status"] == "committed"
+    batch_id = imp["id"]
+
+    assert len(client.get("/api/v1/benchmarks/rates?include_demo=false", headers=headers).json()) == 1
+
+    rb_res = client.post(f"/api/v1/admin/imports/{batch_id}/rollback", headers=headers)
+    assert rb_res.status_code == 200
+    assert rb_res.json()["status"] == "rolled_back"
+    assert len(client.get("/api/v1/benchmarks/rates?include_demo=false", headers=headers).json()) == 0
+
+
+def test_currency_mixing_rejected_and_salary_agency_separation(
+    client: TestClient, db_session: Session
+) -> None:
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "curr_owner@orga.in", "Currency Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    mixed_csv = (
+        "role_code,region,city,rate_type,currency,unit,hourly_rate,source_name,source_url,"
+        "collection_date,effective_date,verification_status,is_demo\n"
+        "backend_dev,India,Bengaluru,agency,INR,hourly,2200,Src1,https://example.com/1,2026-12-01,2026-12-01,verified,false\n"
+        "frontend_dev,United States,,agency,USD,hourly,95,Src1,https://example.com/1,2026-12-01,2026-12-01,verified,false\n"
+    ).encode("utf-8")
+    res = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "agency_rates", "dry_run": "false"},
+        files={"file": ("mixed.csv", mixed_csv, "text/csv")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "failed"
+    assert any("Currency mixing rejected" in e["error"] for e in body["row_errors"])
+
+    # Salary benchmarks must reject agency/hourly rows
+    wrong_unit_csv = (
+        "role_code,region,city,rate_type,currency,unit,annual_salary,source_name,source_url,"
+        "collection_date,effective_date,verification_status,is_demo\n"
+        "backend_dev,India,Bengaluru,agency,INR,hourly,1800000,Src2,https://example.com/2,2026-12-01,2026-12-01,verified,false\n"
+    ).encode("utf-8")
+    sal_res = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "salary_benchmarks", "dry_run": "true"},
+        files={"file": ("wrong_sal.csv", wrong_unit_csv, "text/csv")},
+    )
+    assert sal_res.status_code == 200
+    assert sal_res.json()["invalid_rows"] >= 1
+
+
+def test_fallback_warning_and_confidence_logic(
+    client: TestClient, db_session: Session
+) -> None:
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "conf_owner@orga.in", "Confidence Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    role = db_session.scalar(select(DeveloperRole).where(DeveloperRole.code == "backend_dev"))
+    assert role is not None
+
+    verified_src = PricingSource(
+        name="Verified Market Report 2026",
+        source_type="public_benchmark",
+        source_url="https://example.com/verified-2026",
+        region="India",
+        currency="INR",
+        collection_date=date.today(),
+        verification_status="verified",
+        is_demo=False,
+    )
+    db_session.add(verified_src)
+    db_session.flush()
+
+    # Add an expired rate (should be ignored) and a valid verified rate for "Other"
+    db_session.add(
+        RegionalRate(
+            role_id=role.id,
+            source_id=verified_src.id,
+            region="India",
+            city="Other",
+            rate_type=RateType.AGENCY,
+            currency="INR",
+            unit="hourly",
+            hourly_rate=Decimal("9999.00"),
+            collection_date=date.today() - timedelta(days=60),
+            effective_date=date.today() - timedelta(days=60),
+            expires_at=date.today() - timedelta(days=1),
+            verification_status="verified",
+            is_demo=False,
+        )
+    )
+    db_session.add(
+        RegionalRate(
+            role_id=role.id,
+            source_id=verified_src.id,
+            region="India",
+            city="Other",
+            rate_type=RateType.AGENCY,
+            currency="INR",
+            unit="hourly",
+            hourly_rate=Decimal("1500.00"),
+            collection_date=date.today(),
+            effective_date=date.today(),
+            expires_at=None,
+            verification_status="verified",
+            is_demo=False,
+        )
+    )
+    # Remove demo Jaipur & Other cities for backend_dev so fallback hits our verified "Other"
+    for rr in db_session.scalars(
+        select(RegionalRate).where(
+            RegionalRate.role_id == role.id,
+            RegionalRate.region == "India",
+            RegionalRate.city.in_(["Jaipur", "Other cities"]),
+            RegionalRate.is_demo.is_(True),
+        )
+    ).all():
+        db_session.delete(rr)
+    db_session.commit()
+
+    est_res = client.post(
+        "/api/v1/estimates",
+        headers=headers,
+        json={
+            "project_name": "Jaipur Fallback Test",
+            "category": "API and Backend Development",
+            "region": "India",
+            "city": "Jaipur",
+            "rate_type": "agency",
+            "currency": "INR",
+            "explicit_tasks": [
+                {"title": "API", "role_code": "backend_dev", "estimated_hours": 100}
+            ],
+        },
+    )
+    assert est_res.status_code == 201
+    est = est_res.json()
+    assert est["confidence_level"] == "high"
+    assert est["uses_demo_rates"] is False
+    assert est["scenarios"]["expected"]["development_cost"] == 150000.0
+    assert any("Fallback rate used for backend_dev" in w for w in est["warnings"])
+
+
+def test_admin_only_access_and_import_org_isolation(
+    client: TestClient, db_session: Session
+) -> None:
+    ensure_phase2_seed_data(db_session)
+    org_a = _register_owner(client, "adm_a@orga.in", "Admin Org A")
+    org_b = _register_owner(client, "adm_b@orgb.in", "Admin Org B")
+    headers_a = {"Authorization": f"Bearer {org_a['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {org_b['access_token']}"}
+
+    # Create a member user in Org A
+    client.post(
+        "/api/v1/organizations/users",
+        headers=headers_a,
+        json={
+            "email": "member@orga.in",
+            "password": "MemberPassword123!",
+            "full_name": "Org Member",
+            "role": "member",
+        },
+    )
+    member_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "member@orga.in", "password": "MemberPassword123!"},
+    )
+    member_headers = {"Authorization": f"Bearer {member_login.json()['access_token']}"}
+
+    # Member must get 403 on admin endpoints
+    assert client.get("/api/v1/admin/pricing-sources", headers=member_headers).status_code == 403
+    assert client.get("/api/v1/admin/rates", headers=member_headers).status_code == 403
+    assert client.get("/api/v1/admin/imports", headers=member_headers).status_code == 403
+
+    # Org A imports a CSV; Org B cannot see or rollback Org A's batch
+    csv_bytes = (
+        "base_currency,target_currency,rate,rate_timestamp,source_name,source_url,is_demo\n"
+        "USD,INR,84.50,2026-12-15T10:00:00Z,RBI Reference,https://rbi.org.in,false\n"
+    ).encode("utf-8")
+    imp_a = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers_a,
+        data={"template_type": "exchange_rates", "dry_run": "false"},
+        files={"file": ("fx.csv", csv_bytes, "text/csv")},
+    ).json()
+    batch_id = imp_a["id"]
+
+    assert client.get("/api/v1/admin/imports", headers=headers_b).json() == []
+    assert (
+        client.post(f"/api/v1/admin/imports/{batch_id}/rollback", headers=headers_b).status_code
+        == 404
+    )
