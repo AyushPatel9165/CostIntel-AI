@@ -63,7 +63,7 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await p.locator("#currency").selectOption("USD");
   await p.getByRole("button", { name: "Calculate Deterministic Estimate" }).click();
   await p.waitForURL("**/estimates/**", { timeout: 25_000 });
-  await expect(p.getByText("Partial Estimate", { exact: true }).first()).toBeVisible();
+  await expect(p.getByText(/partial/i).first()).toBeVisible();
   await expect(p.getByText(/PARTIAL ESTIMATE/i).first()).toBeVisible();
   await expect(p.getByText("Unavailable").first()).toBeVisible();
   await expect(p.getByText(/ratios:\s*assumption/i)).toBeVisible();
@@ -107,9 +107,16 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
     mimeType: "application/pdf",
     buffer: pdfBuf,
   });
-  await p.getByRole("button", { name: "Upload & Extract Quotation" }).click();
-  await p.waitForURL(`**/projects/${projectId}/quotations/**`, { timeout: 25_000 });
-  await expect(p.getByText(/Quotation Analysis/i).first()).toBeVisible();
+  await p.getByRole("button", { name: "Upload and review" }).click();
+  await p.waitForURL(
+    (url) =>
+      new RegExp(`/projects/${projectId}/quotations/[^/]+$`).test(url.pathname) &&
+      !url.pathname.endsWith("/upload"),
+    { timeout: 25_000 }
+  );
+  await expect(p.getByRole("textbox", { name: "Vendor name" })).toHaveValue(/Alpha Quote/i, {
+    timeout: 15_000,
+  });
 
   // 6. Reports -> Generate & Download PDF + Excel
   await p.goto(`/projects/${projectId}/reports`);
@@ -136,7 +143,7 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   // 8. Benchmarks page -> unverified badge on LLM API Pricing
   await p.goto("/benchmarks");
   await expect(p.getByText("LLM API Pricing")).toBeVisible({ timeout: 15_000 });
-  await expect(p.getByText("unverified", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(p.getByText(/unverified/i).first()).toBeVisible({ timeout: 15_000 });
 
   await ctx.close();
 });

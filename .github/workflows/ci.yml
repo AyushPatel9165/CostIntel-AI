@@ -58,10 +58,8 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: frontend
         run: npx playwright install chromium
-      - name: Run Playwright smoke test (with local backend & frontend)
+      - name: Run Playwright workflow smoke test and list all E2E tests
         working-directory: frontend
-        env:
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
         run: |
-          echo "Playwright test configured at frontend/e2e/smoke.spec.ts"
           npx playwright test --list
+          npm run test:e2e:smoke
