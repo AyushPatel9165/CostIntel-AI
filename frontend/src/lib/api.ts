@@ -260,6 +260,25 @@ export async function reviewVendorQuoteStaging(
   });
 }
 
+export interface RefreshStatusRecord {
+  exchange_rates_last_updated: string | null;
+  exchange_rates_count: number;
+  cloud_pricing_last_updated: string | null;
+  cloud_pricing_count: number;
+}
+
+export async function fetchRefreshStatus(): Promise<RefreshStatusRecord> {
+  return request<RefreshStatusRecord>("/api/v1/admin/refresh-status");
+}
+
+export async function triggerEcbRefresh(): Promise<{ ecb_date: string; inserted: number }> {
+  return request("/api/v1/admin/refresh/exchange-rates", { method: "POST" });
+}
+
+export async function triggerCloudRefresh(): Promise<{ collection_date: string; upserted: number }> {
+  return request("/api/v1/admin/refresh/cloud-pricing", { method: "POST" });
+}
+
 export async function createProjectRecord(payload: {
   name: string;
   description?: string;

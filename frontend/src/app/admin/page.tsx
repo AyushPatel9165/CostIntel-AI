@@ -14,10 +14,14 @@ import {
   fetchExchangeRates,
   fetchImportBatches,
   fetchPricingSources,
+  fetchRefreshStatus,
   fetchVendorQuoteStaging,
   reviewVendorQuoteStaging,
   rollbackImportBatch,
+  triggerCloudRefresh,
+  triggerEcbRefresh,
   uploadCsvImport,
+  type RefreshStatusRecord,
   type VendorQuoteStagingRecord,
 } from "@/lib/api";
 import type {
@@ -44,6 +48,7 @@ export default function AdminDataPage() {
   const [batches, setBatches] = useState<ImportBatchRecord[]>([]);
   const [stagingRows, setStagingRows] = useState<VendorQuoteStagingRecord[]>([]);
   const [stagingMsg, setStagingMsg] = useState<string | null>(null);
+  const [refreshStatus, setRefreshStatus] = useState<RefreshStatusRecord | null>(null);
   const [templateType, setTemplateType] = useState("agency_rates");
   const [dryRun, setDryRun] = useState(true);
   const [expectedCurrency, setExpectedCurrency] = useState("");
@@ -57,18 +62,20 @@ export default function AdminDataPage() {
     setLoading(true);
     setError(null);
     try {
-      const [s, d, f, b, vq] = await Promise.all([
+      const [s, d, f, b, vq, rs] = await Promise.all([
         fetchPricingSources(),
         fetchDatasets(),
         fetchExchangeRates(),
         fetchImportBatches(),
         fetchVendorQuoteStaging().catch(() => []),
+        fetchRefreshStatus().catch(() => null),
       ]);
       setSources(s);
       setDatasets(d);
       setFxRates(f);
       setBatches(b);
       setStagingRows(vq);
+      setRefreshStatus(rs);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Admin access required or failed to load data"
@@ -233,6 +240,49 @@ export default function AdminDataPage() {
                 )}
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Automated Data Refresh Status</CardTitle>
+            <CardDescription>
+              Live ECB exchange rates and Azure/AWS cloud pricing refresh timestamps.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 text-sm">
+            <div className="space-y-1">
+              <div>
+                <strong>ECB Exchange Rates:</strong> {refreshStatus?.exchange_rates_count ?? 0} rows ·{" "}
+                Last updated: {refreshStatus?.exchange_rates_last_updated ?? "Never"}
+              </div>
+              <div>
+                <strong>Cloud Pricing:</strong> {refreshStatus?.cloud_pricing_count ?? 0} rows · Last
+                updated: {refreshStatus?.cloud_pricing_last_updated ?? "Never"}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await triggerEcbRefresh();
+                  await loadAll();
+                }}
+              >
+                Refresh ECB FX
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await triggerCloudRefresh();
+                  await loadAll();
+                }}
+              >
+                Refresh Cloud Prices
+              </Button>
+            </div>
           </CardContent>
         </Card>
 

@@ -27,6 +27,11 @@ from app.schemas.pricing_data import (
 )
 from app.services.audit import record_audit_log
 from app.services.csv_import import process_csv_import, rollback_import_batch
+from app.services.data_refresh import (
+    get_refresh_status,
+    refresh_cloud_pricing,
+    refresh_ecb_exchange_rates,
+)
 from app.services.vendor_quote_rates import (
     extract_staging_rates_from_quotation,
     import_vendor_quote_rates_csv,
@@ -511,3 +516,27 @@ def review_vendor_quote_staging(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
+@router.get("/refresh-status", response_model=dict)
+def read_refresh_status(
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    return get_refresh_status(db)
+
+
+@router.post("/refresh/exchange-rates", response_model=dict)
+def trigger_ecb_refresh(
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    return refresh_ecb_exchange_rates(db)
+
+
+@router.post("/refresh/cloud-pricing", response_model=dict)
+def trigger_cloud_refresh(
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    return refresh_cloud_pricing(db)
