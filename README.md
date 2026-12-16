@@ -305,8 +305,8 @@ The complete route and API contract is documented in [COSTINTEL_API_SUMMARY.md](
 
 Requirements:
 
-- Python 3.11+
-- Node.js and npm
+- **Python 3.11** (required — matches CI and Dockerfiles; on Windows use `py -3.11 -m venv .venv`)
+- Node.js 20+ and npm
 - A project virtual environment at `.venv`
 
 Create and activate the environment:
@@ -333,6 +333,11 @@ The local script:
 - Runs seed logic
 - Starts FastAPI on port `8000`
 - Starts Next.js on port `3000`
+
+### Scheduled Market Data Refresh (Free / Local Cron or GitHub Action)
+
+- **GitHub Actions:** `.github/workflows/refresh-data.yml` runs `backend/scripts/refresh_market_data.py` every Monday at `06:00 UTC` (and via manual `workflow_dispatch`) against a local SQLite DB to verify ECB exchange-rate and Azure/AWS cloud-pricing ingestion.
+- **Local Cron / Windows Task Scheduler:** Run `.\.venv\Scripts\python.exe backend\scripts\refresh_market_data.py` (with `PYTHONPATH=backend`) on your preferred schedule against your active `DATABASE_URL`.
 
 Open:
 
