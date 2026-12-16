@@ -179,6 +179,24 @@ export async function fetchBenchmarkRates(params: {
   return request<RegionalRateRecord[]>(`/api/v1/benchmarks/rates?${qs.toString()}`);
 }
 
+export interface LlmPricingRecord {
+  id: string;
+  provider: string;
+  model_name: string;
+  input_price_per_1m_tokens: number;
+  output_price_per_1m_tokens: number;
+  currency: string;
+  source_name: string;
+  source_url: string;
+  collection_date: string;
+  verification_status: string;
+  is_demo: boolean;
+}
+
+export async function fetchLlmPricing(): Promise<LlmPricingRecord[]> {
+  return request<LlmPricingRecord[]>("/api/v1/benchmarks/llm-pricing");
+}
+
 export async function fetchPricingSources(): Promise<PricingSource[]> {
   return request<PricingSource[]>("/api/v1/admin/pricing-sources");
 }

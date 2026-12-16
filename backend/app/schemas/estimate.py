@@ -94,22 +94,25 @@ class EstimateResponse(BaseModel):
                 )
                 else "sourced"
             ),
-            "ratios": (
-                "DEMO"
-                if _is_demo(
-                    "qa_ratio",
-                    "pm_ratio",
-                    "deployment_ratio",
-                    "annual_maintenance_ratio",
-                    "contingency_min",
-                    "contingency_expected",
-                    "contingency_premium",
-                    "tax_rate_india_gst",
-                    "tax_rate_default",
-                )
-                else "sourced"
-            ),
+            "ratios": "assumption",
+            "tax_gst": "sourced" if (self.region or "").strip().lower() == "india" else "assumption",
         }
+
+    @computed_field
+    @property
+    def is_partial(self) -> bool:
+        return self.missing_rates_count > 0
+
+    @computed_field
+    @property
+    def estimate_status(self) -> str:
+        return "partial" if self.missing_rates_count > 0 else "complete"
+
+    @computed_field
+    @property
+    def missing_roles(self) -> List[str]:
+        wbs = (self.scenarios.get("expected") or {}).get("wbs_tasks") or []
+        return sorted({str(t.get("role_code")) for t in wbs if t.get("rate_missing")})
 
     @computed_field
     @property

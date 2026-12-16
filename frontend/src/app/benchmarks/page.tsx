@@ -7,7 +7,7 @@ import { ArrowLeft, Database, ExternalLink, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { fetchBenchmarkRates, fetchBenchmarkRoles } from "@/lib/api";
+import { fetchBenchmarkRates, fetchBenchmarkRoles, fetchLlmPricing, type LlmPricingRecord } from "@/lib/api";
 import type { RegionalRateRecord, RoleOption } from "@/types/pricing";
 
 const REGIONS = [
@@ -41,6 +41,7 @@ export default function MarketBenchmarkExplorerPage() {
   const router = useRouter();
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [rates, setRates] = useState<RegionalRateRecord[]>([]);
+  const [llmPricing, setLlmPricing] = useState<LlmPricingRecord[]>([]);
   const [region, setRegion] = useState("India");
   const [city, setCity] = useState("");
   const [roleCode, setRoleCode] = useState("");
@@ -73,6 +74,9 @@ export default function MarketBenchmarkExplorerPage() {
   useEffect(() => {
     fetchBenchmarkRoles()
       .then(setRoles)
+      .catch(() => {});
+    fetchLlmPricing()
+      .then(setLlmPricing)
       .catch(() => {});
     loadRates();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -278,6 +282,73 @@ export default function MarketBenchmarkExplorerPage() {
                         </span>
                       </td>
                       <td className="py-2.5 text-xs text-slate-500">{r.effective_date}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">LLM API Pricing ({llmPricing.length} models)</CardTitle>
+            <CardDescription>
+              Per-1M token pricing from official provider pages. Unverified rows are clearly marked.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            {llmPricing.length === 0 ? (
+              <p className="text-sm text-slate-500">No LLM pricing records imported yet.</p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Provider</th>
+                    <th className="py-2 pr-4">Model</th>
+                    <th className="py-2 pr-4">Input / 1M</th>
+                    <th className="py-2 pr-4">Output / 1M</th>
+                    <th className="py-2 pr-4">Source</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Collected</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {llmPricing.map((m) => (
+                    <tr key={m.id}>
+                      <td className="py-2.5 pr-4 font-medium text-slate-900">{m.provider}</td>
+                      <td className="py-2.5 pr-4 text-slate-700">{m.model_name}</td>
+                      <td className="py-2.5 pr-4">
+                        {m.currency} {m.input_price_per_1m_tokens}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        {m.currency} {m.output_price_per_1m_tokens}
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs text-slate-600">
+                        <a
+                          href={m.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 underline"
+                        >
+                          {m.source_name}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${
+                            m.verification_status === "verified"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : m.verification_status === "unverified"
+                                ? "bg-red-100 text-red-800"
+                                : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {m.verification_status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-xs text-slate-500">{m.collection_date}</td>
                     </tr>
                   ))}
                 </tbody>

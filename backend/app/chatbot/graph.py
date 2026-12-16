@@ -96,9 +96,16 @@ def _format_deterministic_summary(state: ConsultantState) -> str:
             f"- Recurring Monthly Operating Cost: {curr} {ce['recurring_monthly_cost']:,.2f}",
             f"- Annual Cost (12x monthly + maintenance): {curr} {ce['annual_cost']:,.2f}",
             f"- Confidence: {ce['confidence_level']}",
+            f"- Status: {ce.get('estimate_status', 'complete')}",
         ]
+        if ce.get("is_partial"):
+            missing_str = ", ".join(ce.get("missing_roles") or []) or "unspecified"
+            lines.append(
+                f"PARTIAL ESTIMATE WARNING: Missing rates for roles ({missing_str}); "
+                "those roles are marked unavailable and excluded from totals."
+            )
         if ce.get("uses_demo_rates"):
-            lines.append("Note: DEMO - UNVERIFIED placeholder rates were used.")
+            lines.append("Note: DEMO - UNVERIFIED placeholder rates/components were used.")
         return "\n".join(lines)
 
     if intent == "requirement_analysis":

@@ -106,6 +106,11 @@ export default function EstimateResultsPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            {(estimate.is_partial || estimate.missing_rates_count > 0) && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold uppercase text-red-800">
+                Partial Estimate
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700">
               <CheckCircle2 className="h-3.5 w-3.5 text-slate-600" />
               Confidence: <strong className="uppercase">{estimate.confidence_level}</strong> (
@@ -151,6 +156,26 @@ export default function EstimateResultsPage() {
           </div>
         )}
 
+        {(estimate.is_partial || estimate.missing_rates_count > 0) && (
+          <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+              <div className="space-y-1">
+                <div className="font-semibold">
+                  PARTIAL ESTIMATE — Missing Role Rates (Unavailable, Not Priced at 0.00/hr)
+                </div>
+                <p className="text-xs">
+                  Totals below exclude{" "}
+                  {(estimate.missing_roles && estimate.missing_roles.length > 0
+                    ? estimate.missing_roles.join(", ")
+                    : `${estimate.missing_rates_count} missing role(s)`)}
+                  . Those roles are marked unavailable rather than guessed or priced at 0.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {estimate.component_sourcing && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-3 text-xs">
             <span className="font-medium text-slate-700">Component Sourcing:</span>
@@ -162,7 +187,9 @@ export default function EstimateResultsPage() {
                     ? "rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-900"
                     : status === "unavailable"
                       ? "rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800"
-                      : "rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800"
+                      : status === "assumption"
+                        ? "rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-medium text-slate-800"
+                        : "rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800"
                 }
               >
                 {comp}: {status}
@@ -188,6 +215,11 @@ export default function EstimateResultsPage() {
                   <CardTitle className="text-2xl">
                     {formatCurrency(item.total_project_cost, estimate.currency)}
                   </CardTitle>
+                  {(estimate.is_partial || estimate.missing_rates_count > 0) && (
+                    <span className="text-[11px] font-semibold text-red-700">
+                      Partial total (excludes unavailable roles)
+                    </span>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-1 text-xs text-slate-600">
                   <div>
@@ -317,11 +349,19 @@ export default function EstimateResultsPage() {
                     <td className="py-2.5 pr-4 text-slate-600">{task.role_name}</td>
                     <td className="py-2.5 pr-4 text-right">{task.scenario_hours}</td>
                     <td className="py-2.5 pr-4 text-right">
-                      {formatCurrency(task.hourly_rate, estimate.currency)}
+                      {task.rate_missing || task.hourly_rate === null ? (
+                        <span className="font-medium text-red-700">Unavailable</span>
+                      ) : (
+                        formatCurrency(task.hourly_rate, estimate.currency)
+                      )}
                     </td>
                     <td className="py-2.5 pr-4 text-xs text-slate-500">{task.rate_source}</td>
                     <td className="py-2.5 text-right font-medium">
-                      {formatCurrency(task.line_cost, estimate.currency)}
+                      {task.rate_missing || task.line_cost === null ? (
+                        <span className="text-red-700">Unavailable</span>
+                      ) : (
+                        formatCurrency(task.line_cost, estimate.currency)
+                      )}
                     </td>
                   </tr>
                 ))}

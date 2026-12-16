@@ -76,8 +76,8 @@ class TaskLineResult:
     base_hours: Decimal
     scenario_hours: Decimal
     risk_allowance_hours: Decimal
-    hourly_rate: Decimal
-    line_cost: Decimal
+    hourly_rate: Optional[Decimal]
+    line_cost: Optional[Decimal]
     rate_source: str
     verification_status: str
     source_url: Optional[str]
@@ -133,6 +133,8 @@ class CostEngineOutput:
     config_snapshot: Dict[str, Dict[str, Any]]
     component_sourcing: Dict[str, str] = field(default_factory=dict)
     rate_type_notice: Optional[str] = None
+    is_partial: bool = False
+    estimate_status: str = "complete"
 
 
 def _is_demo_cfg(config_map: Dict[str, ConfigItem], *keys: str) -> bool:
@@ -243,25 +245,13 @@ def calculate_project_estimate(
             )
             else "sourced"
         ),
-        "ratios": (
-            "DEMO"
-            if _is_demo_cfg(
-                config_map,
-                "qa_ratio",
-                "pm_ratio",
-                "deployment_ratio",
-                "annual_maintenance_ratio",
-                "contingency_min",
-                "contingency_expected",
-                "contingency_premium",
-                "tax_rate_india_gst",
-                "tax_rate_default",
-            )
-            else "sourced"
-        ),
+        "ratios": "assumption",
+        "tax_gst": "sourced" if engine_input.region.strip().lower() == "india" else "assumption",
     }
     demo_components = [k for k, v in component_sourcing.items() if v == "DEMO"]
     uses_demo = len(demo_components) > 0
+    is_partial = len(missing_roles) > 0
+    estimate_status = "partial" if is_partial else "complete"
 
     rate_type_notice = (
         "Employee cost (annual salary converted via documented benefits, overhead, and utilization) — agency billing rate nahi."
@@ -279,9 +269,10 @@ def calculate_project_estimate(
     warnings.extend(fallback_warnings)
     if missing_roles:
         warnings.append(
-            f"Missing regional rates for roles ({', '.join(missing_roles)}) in "
+            f"PARTIAL ESTIMATE: Missing regional rates for roles ({', '.join(missing_roles)}) in "
             f"{engine_input.city or engine_input.region} ({engine_input.rate_type}, "
-            f"{engine_input.currency}). Affected tasks were priced at 0 rather than guessed."
+            f"{engine_input.currency}). Affected roles are marked unavailable (not priced at 0.00/hr); "
+            "totals exclude those roles."
         )
 
     if (
@@ -365,10 +356,10 @@ def calculate_project_estimate(
         for task in raw_tasks:
             rate = rates_by_role.get(task.role_code)
             rate_missing = rate is None
-            hourly_rate = rate.hourly_rate if rate is not None else Decimal("0.00")
+            hourly_rate: Optional[Decimal] = rate.hourly_rate if rate is not None else None
             role_name = rate.role_name if rate is not None else task.role_code
-            rate_source = rate.source_label if rate is not None else "MISSING_RATE"
-            verif_status = rate.verification_status if rate is not None else "missing"
+            rate_source = rate.source_label if rate is not None else "UNAVAILABLE"
+            verif_status = rate.verification_status if rate is not None else "unavailable"
             src_url = rate.source_url if rate is not None else None
             is_demo_rate = rate.is_demo if rate is not None else False
 
@@ -380,9 +371,12 @@ def calculate_project_estimate(
                 risk_hrs = task.risk_allowance_hours
 
             scenario_hours = _q2((task.estimated_hours * hours_factor) + risk_hrs)
-            line_cost = _q2(scenario_hours * hourly_rate)
+            line_cost: Optional[Decimal] = (
+                _q2(scenario_hours * hourly_rate) if hourly_rate is not None else None
+            )
 
-            dev_cost = _q2(dev_cost + line_cost)
+            if line_cost is not None:
+                dev_cost = _q2(dev_cost + line_cost)
             total_hours = _q2(total_hours + scenario_hours)
 
             wbs_lines.append(
@@ -550,4 +544,6 @@ def calculate_project_estimate(
         config_snapshot=config_snapshot,
         component_sourcing=component_sourcing,
         rate_type_notice=rate_type_notice,
+        is_partial=is_partial,
+        estimate_status=estimate_status,
     )

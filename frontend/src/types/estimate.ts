@@ -6,8 +6,8 @@ export interface WbsTaskLine {
   base_hours: number;
   scenario_hours: number;
   risk_allowance_hours: number;
-  hourly_rate: number;
-  line_cost: number;
+  hourly_rate: number | null;
+  line_cost: number | null;
   rate_source: string;
   is_demo: boolean;
   rate_missing: boolean;
@@ -72,6 +72,9 @@ export interface CostEstimate {
   };
   config_snapshot: Record<string, ConfigSnapshotEntry>;
   component_sourcing?: Record<string, string>;
+  is_partial?: boolean;
+  estimate_status?: string;
+  missing_roles?: string[];
   rate_type_notice?: string | null;
   created_at: string;
 }

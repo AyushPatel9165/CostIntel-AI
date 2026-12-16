@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.costing import DeveloperRole, PricingSource, RateType, RegionalRate
-from app.models.pricing_data import DatasetInventory, ExchangeRate
+from app.models.pricing_data import DatasetInventory, ExchangeRate, LlmApiPricing
 from app.models.user import User
 from app.schemas.pricing_data import (
     DatasetInventoryResponse,
@@ -118,3 +118,29 @@ def explore_exchange_rates(
 ) -> List[ExchangeRateResponse]:
     rows = db.scalars(select(ExchangeRate).order_by(ExchangeRate.rate_timestamp.desc())).all()
     return [ExchangeRateResponse.model_validate(r) for r in rows]
+
+
+@router.get("/llm-pricing", response_model=List[dict])
+def explore_llm_pricing(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[dict]:
+    rows = db.scalars(
+        select(LlmApiPricing).order_by(LlmApiPricing.provider, LlmApiPricing.model_name)
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "provider": r.provider,
+            "model_name": r.model_name,
+            "input_price_per_1m_tokens": float(r.input_price_per_1m_tokens),
+            "output_price_per_1m_tokens": float(r.output_price_per_1m_tokens),
+            "currency": r.currency,
+            "source_name": r.source_name,
+            "source_url": r.source_url,
+            "collection_date": str(r.collection_date),
+            "verification_status": r.verification_status,
+            "is_demo": r.is_demo,
+        }
+        for r in rows
+    ]

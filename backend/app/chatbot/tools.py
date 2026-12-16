@@ -131,6 +131,9 @@ def tool_cost_estimation(
     sc_min = est.scenarios["minimum"]
     sc_exp = est.scenarios["expected"]
     sc_prem = est.scenarios["premium"]
+    wbs = sc_exp.get("wbs_tasks") or []
+    missing_roles = sorted({str(t.get("role_code")) for t in wbs if t.get("rate_missing")})
+    is_partial = est.missing_rates_count > 0 or len(missing_roles) > 0
     out = {
         "available": True,
         "estimate_id": str(est.id),
@@ -140,6 +143,9 @@ def tool_cost_estimation(
         "rate_type": est.rate_type,
         "confidence_level": est.confidence_level,
         "uses_demo_rates": est.uses_demo_rates,
+        "is_partial": is_partial,
+        "estimate_status": "partial" if is_partial else "complete",
+        "missing_roles": missing_roles,
         "minimum_cost": sc_min["total_project_cost"],
         "expected_cost": sc_exp["total_project_cost"],
         "premium_cost": sc_prem["total_project_cost"],

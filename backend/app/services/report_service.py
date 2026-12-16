@@ -20,6 +20,7 @@ from app.models.costing import CostComponent, CostEstimate, ProjectModule, Proje
 from app.models.project import Project
 from app.models.quotation import Quotation, RiskFinding
 from app.models.report import ProjectReport
+from app.schemas.estimate import EstimateResponse
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 REPORTS_STORAGE_ROOT = (_BACKEND_DIR / "storage" / "reports").resolve()
@@ -246,9 +247,19 @@ def render_pdf_report(bundle: ReportBundle, output_path: Path) -> None:
         story.append(Paragraph(f"<b>Overview:</b> {xml_escape(proj.description)}", body))
     story.append(Spacer(1, 6))
 
+    est_meta = EstimateResponse.model_validate(bundle.estimate) if bundle.estimate else None
     if bundle.uses_demo_data:
         story.append(Paragraph("<b>DEMO DATA WARNING:</b> One or more rates or reference records used in this report are labeled DEMO / UNVERIFIED. Replace with verified benchmarks in Admin Data before final budgeting.", warn_style))
         story.append(Spacer(1, 6))
+    if est_meta and est_meta.is_partial:
+        story.append(Paragraph(f"<b>PARTIAL ESTIMATE WARNING:</b> Missing rates for roles ({xml_escape(', '.join(est_meta.missing_roles))}). Missing roles are marked unavailable (not priced at 0.00/hr) and excluded from totals.", warn_style))
+        story.append(Spacer(1, 6))
+    if est_meta:
+        src_summary = ", ".join(f"{k}: {v}" for k, v in est_meta.component_sourcing.items())
+        story.append(Paragraph(f"<b>Component Sourcing:</b> {xml_escape(src_summary)}", body))
+        if est_meta.rate_type_notice:
+            story.append(Paragraph(f"<b>Rate Type Notice:</b> {xml_escape(est_meta.rate_type_notice)}", body))
+        story.append(Spacer(1, 4))
 
     # 2. Requirements
     story.append(Paragraph("1. Project Requirements", h2))
@@ -371,7 +382,15 @@ def render_excel_report(bundle: ReportBundle, output_path: Path) -> None:
     ws_ov.append(["Target Region", proj.target_country])
     ws_ov.append(["Target City", proj.target_city or "All"])
     ws_ov.append(["Currency", proj.currency])
+    est_meta = EstimateResponse.model_validate(bundle.estimate) if bundle.estimate else None
     ws_ov.append(["Confidence Level", bundle.confidence_level])
+    ws_ov.append(["Estimate Status", est_meta.estimate_status if est_meta else "not_estimated"])
+    if est_meta and est_meta.is_partial:
+        ws_ov.append(["PARTIAL ESTIMATE WARNING", f"Missing rates for roles: {', '.join(est_meta.missing_roles)} (marked unavailable, not priced at 0.00/hr)"])
+    if est_meta:
+        ws_ov.append(["Component Sourcing", ", ".join(f"{k}: {v}" for k, v in est_meta.component_sourcing.items())])
+        if est_meta.rate_type_notice:
+            ws_ov.append(["Rate Type Notice", est_meta.rate_type_notice])
     ws_ov.append(["Uses DEMO Data", "YES - DEMO WARNING" if bundle.uses_demo_data else "No"])
     if bundle.uses_demo_data:
         ws_ov.append(["DEMO Warning", "One or more rates/sources are DEMO - UNVERIFIED. Replace with verified benchmarks before final budgeting."])
