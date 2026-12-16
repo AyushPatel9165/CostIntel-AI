@@ -330,7 +330,7 @@ export default function DashboardPage() {
             </Card>
 
             <div className="grid gap-6 lg:grid-cols-2">
-              <Card>
+              <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <BarChart3 className="h-4 w-4 text-slate-700" />
@@ -356,7 +356,7 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle className="text-base">
                     Regional Pricing & Complexity Distribution
@@ -374,7 +374,7 @@ export default function DashboardPage() {
                         {summary.regional_pricing_comparison.map((r, idx) => (
                           <div
                             key={`${r.region}-${r.city}-${r.currency}-${idx}`}
-                            className="flex items-center justify-between rounded border border-slate-200 px-3 py-2 text-sm"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-2 text-sm"
                           >
                             <span>
                               {r.region}
@@ -419,7 +419,7 @@ export default function DashboardPage() {
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
-              <Card>
+              <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle className="text-base">Recent Estimates</CardTitle>
                 </CardHeader>
@@ -430,7 +430,7 @@ export default function DashboardPage() {
                     summary.recent_estimates.map((est) => (
                       <div
                         key={est.id}
-                        className="flex items-center justify-between rounded-md border border-slate-200 p-3 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 p-3 text-sm"
                       >
                         <div>
                           <div className="font-medium text-slate-900">
@@ -464,7 +464,7 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <FileSearch className="h-4 w-4 text-slate-700" />
@@ -478,7 +478,7 @@ export default function DashboardPage() {
                     summary.recent_quotations.map((q) => (
                       <div
                         key={q.id}
-                        className="flex items-center justify-between rounded-md border border-slate-200 p-3 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 p-3 text-sm"
                       >
                         <div>
                           <div className="font-medium text-slate-900">

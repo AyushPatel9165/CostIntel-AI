@@ -21,17 +21,21 @@ export default function DataSourceExplorerPage() {
   const [sources, setSources] = useState<PricingSource[]>([]);
   const [datasets, setDatasets] = useState<DatasetInventoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
-      fetchKnowledgeDocuments().catch(() => []),
-      fetchPricingSources().catch(() => []),
-      fetchDatasets().catch(() => []),
+      fetchKnowledgeDocuments(),
+      fetchPricingSources(),
+      fetchDatasets(),
     ])
       .then(([k, s, d]) => {
         setDocs(k);
         setSources(s);
         setDatasets(d);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to load data sources");
       })
       .finally(() => setLoading(false));
   }, [router]);
@@ -55,7 +59,7 @@ export default function DataSourceExplorerPage() {
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant={tab === "knowledge" ? "default" : "outline"}
@@ -88,9 +92,17 @@ export default function DataSourceExplorerPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
+            {error && (
+              <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {error}
+              </div>
+            )}
             {loading ? (
               <p className="text-sm text-slate-500">Loading...</p>
             ) : tab === "knowledge" ? (
+              docs.length === 0 ? (
+                <p className="text-sm text-slate-500">No knowledge documents registered yet.</p>
+              ) : (
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b text-xs uppercase text-slate-500">
@@ -131,6 +143,7 @@ export default function DataSourceExplorerPage() {
                   ))}
                 </tbody>
               </table>
+              )
             ) : tab === "sources" ? (
               <table className="w-full text-left text-sm">
                 <thead>

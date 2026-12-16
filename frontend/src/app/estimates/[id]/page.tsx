@@ -87,7 +87,7 @@ export default function EstimateResultsPage() {
     <div className="min-h-screen bg-slate-50 py-8">
       <div className="mx-auto max-w-6xl space-y-6 px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Button variant="ghost" size="sm" asChild>
               <Link href="/dashboard">
                 <ArrowLeft className="h-4 w-4" />
@@ -105,7 +105,7 @@ export default function EstimateResultsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {(estimate.is_partial || estimate.missing_rates_count > 0) && (
               <span className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold uppercase text-red-800">
                 Partial Estimate
