@@ -231,6 +231,35 @@ export async function rollbackImportBatch(batchId: string): Promise<ImportBatchR
   });
 }
 
+export interface VendorQuoteStagingRecord {
+  id: string;
+  quote_reference: string;
+  vendor_fingerprint: string;
+  role_code: string;
+  region: string;
+  city: string | null;
+  rate_type: string;
+  currency: string;
+  hourly_rate: number;
+  collection_date: string;
+  consent_flag: boolean;
+  review_status: string;
+}
+
+export async function fetchVendorQuoteStaging(): Promise<VendorQuoteStagingRecord[]> {
+  return request<VendorQuoteStagingRecord[]>("/api/v1/admin/vendor-quote-staging");
+}
+
+export async function reviewVendorQuoteStaging(
+  stagingIds: string[],
+  action: "approve" | "reject"
+): Promise<{ action: string; updated: number; buckets: Array<Record<string, unknown>> }> {
+  return request(`/api/v1/admin/vendor-quote-staging/review`, {
+    method: "POST",
+    body: JSON.stringify({ staging_ids: stagingIds, action, dry_run: false }),
+  });
+}
+
 export async function createProjectRecord(payload: {
   name: string;
   description?: string;

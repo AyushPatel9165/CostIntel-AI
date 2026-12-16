@@ -30,6 +30,7 @@ from app.models.pricing_data import (
     ExchangeRate,
     ImportBatch,
     LlmApiPricing,
+    VendorQuoteRateStaging,
 )
 from app.models.project import Project, ProjectStatus
 from app.models.quotation import (

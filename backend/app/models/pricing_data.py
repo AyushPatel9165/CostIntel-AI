@@ -154,3 +154,36 @@ class LlmApiPricing(TimestampMixin, Base):
         ForeignKey("import_batches.id", ondelete="SET NULL"),
         nullable=True,
     )
+
+
+class VendorQuoteRateStaging(TimestampMixin, Base):
+    """Anonymized staging table for vendor quotation rates awaiting admin review and 3-vendor threshold."""
+
+    __tablename__ = "vendor_quote_rate_staging"
+    __table_args__ = (
+        Index("ix_vq_staging_org_status", "organization_id", "review_status"),
+        Index("ix_vq_staging_bucket", "role_code", "region", "city", "rate_type", "currency"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    quotation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True
+    )
+    quote_reference: Mapped[str] = mapped_column(String(120), nullable=False)
+    vendor_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    role_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    region: Mapped[str] = mapped_column(String(100), nullable=False)
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    rate_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    hourly_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    collection_date: Mapped[date] = mapped_column(Date, nullable=False)
+    consent_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    review_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    reviewed_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

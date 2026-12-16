@@ -14,8 +14,11 @@ import {
   fetchExchangeRates,
   fetchImportBatches,
   fetchPricingSources,
+  fetchVendorQuoteStaging,
+  reviewVendorQuoteStaging,
   rollbackImportBatch,
   uploadCsvImport,
+  type VendorQuoteStagingRecord,
 } from "@/lib/api";
 import type {
   DatasetInventoryRecord,
@@ -39,6 +42,8 @@ export default function AdminDataPage() {
   const [datasets, setDatasets] = useState<DatasetInventoryRecord[]>([]);
   const [fxRates, setFxRates] = useState<ExchangeRateRecord[]>([]);
   const [batches, setBatches] = useState<ImportBatchRecord[]>([]);
+  const [stagingRows, setStagingRows] = useState<VendorQuoteStagingRecord[]>([]);
+  const [stagingMsg, setStagingMsg] = useState<string | null>(null);
   const [templateType, setTemplateType] = useState("agency_rates");
   const [dryRun, setDryRun] = useState(true);
   const [expectedCurrency, setExpectedCurrency] = useState("");
@@ -52,16 +57,18 @@ export default function AdminDataPage() {
     setLoading(true);
     setError(null);
     try {
-      const [s, d, f, b] = await Promise.all([
+      const [s, d, f, b, vq] = await Promise.all([
         fetchPricingSources(),
         fetchDatasets(),
         fetchExchangeRates(),
         fetchImportBatches(),
+        fetchVendorQuoteStaging().catch(() => []),
       ]);
       setSources(s);
       setDatasets(d);
       setFxRates(f);
       setBatches(b);
+      setStagingRows(vq);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Admin access required or failed to load data"
@@ -225,6 +232,83 @@ export default function AdminDataPage() {
                   </ul>
                 )}
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Vendor Quote-to-Rates Staging Review ({stagingRows.length})</CardTitle>
+            <CardDescription>
+              Anonymized vendor quotation rates require admin approval and at least 3 distinct
+              vendors before publishing to regional benchmarks.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 overflow-x-auto">
+            {stagingMsg && (
+              <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800">
+                {stagingMsg}
+              </div>
+            )}
+            {stagingRows.length === 0 ? (
+              <p className="text-sm text-slate-500">No staged vendor quotation rates yet.</p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase text-slate-500">
+                    <th className="py-2 pr-3">Ref</th>
+                    <th className="py-2 pr-3">Role</th>
+                    <th className="py-2 pr-3">Location</th>
+                    <th className="py-2 pr-3">Rate</th>
+                    <th className="py-2 pr-3">Consent</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {stagingRows.map((row) => (
+                    <tr key={row.id}>
+                      <td className="py-2 pr-3 font-mono text-xs">{row.quote_reference}</td>
+                      <td className="py-2 pr-3">{row.role_code}</td>
+                      <td className="py-2 pr-3 text-slate-600">
+                        {row.city ? `${row.city}, ${row.region}` : row.region} ({row.rate_type})
+                      </td>
+                      <td className="py-2 pr-3 font-medium">
+                        {row.currency} {row.hourly_rate}/hr
+                      </td>
+                      <td className="py-2 pr-3 text-xs">{row.consent_flag ? "Yes" : "No"}</td>
+                      <td className="py-2 pr-3 text-xs uppercase">{row.review_status}</td>
+                      <td className="py-2 text-right">
+                        {row.review_status === "pending" && (
+                          <div className="inline-flex gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={async () => {
+                                const res = await reviewVendorQuoteStaging([row.id], "approve");
+                                setStagingMsg(JSON.stringify(res.buckets));
+                                await loadAll();
+                              }}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={async () => {
+                                await reviewVendorQuoteStaging([row.id], "reject");
+                                await loadAll();
+                              }}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </CardContent>
         </Card>

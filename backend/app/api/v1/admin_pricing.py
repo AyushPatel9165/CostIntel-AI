@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,7 +11,8 @@ from app.api.deps import require_roles
 from app.core.database import get_db
 from app.costing.salary_converter import convert_salary_to_productive_hourly_rate
 from app.models.costing import DeveloperRole, EstimationConfig, PricingSource, RateType, RegionalRate
-from app.models.pricing_data import DatasetInventory, ExchangeRate, ImportBatch
+from app.models.pricing_data import DatasetInventory, ExchangeRate, ImportBatch, VendorQuoteRateStaging
+from app.models.quotation import Quotation
 from app.models.user import User, UserRole
 from app.schemas.pricing_data import (
     DatasetInventoryCreate,
@@ -25,6 +27,11 @@ from app.schemas.pricing_data import (
 )
 from app.services.audit import record_audit_log
 from app.services.csv_import import process_csv_import, rollback_import_batch
+from app.services.vendor_quote_rates import (
+    extract_staging_rates_from_quotation,
+    import_vendor_quote_rates_csv,
+    review_and_publish_staging_rates,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin-pricing"])
 
@@ -387,3 +394,120 @@ def rollback_batch(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return ImportBatchResponse.model_validate(updated)
+
+
+class VendorQuoteReviewRequest(BaseModel):
+    staging_ids: List[UUID]
+    action: str
+    dry_run: bool = False
+
+
+class VendorQuoteExtractRequest(BaseModel):
+    region: str = "India"
+    city: Optional[str] = None
+    rate_type: str = "agency"
+    consent_flag: bool = False
+
+
+@router.get("/vendor-quote-staging", response_model=List[dict])
+def list_vendor_quote_staging(
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> List[dict]:
+    rows = db.scalars(
+        select(VendorQuoteRateStaging)
+        .where(VendorQuoteRateStaging.organization_id == current_user.organization_id)
+        .order_by(VendorQuoteRateStaging.created_at.desc())
+        .limit(200)
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "quote_reference": r.quote_reference,
+            "vendor_fingerprint": r.vendor_fingerprint,
+            "role_code": r.role_code,
+            "region": r.region,
+            "city": r.city,
+            "rate_type": r.rate_type,
+            "currency": r.currency,
+            "hourly_rate": float(r.hourly_rate),
+            "collection_date": str(r.collection_date),
+            "consent_flag": r.consent_flag,
+            "review_status": r.review_status,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/vendor-quote-staging/extract/{quotation_id}", response_model=dict)
+def extract_vendor_quote_to_staging(
+    quotation_id: UUID,
+    payload: VendorQuoteExtractRequest,
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    quotation = db.scalar(
+        select(Quotation).where(
+            Quotation.id == quotation_id,
+            Quotation.organization_id == current_user.organization_id,
+        )
+    )
+    if quotation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quotation not found")
+    try:
+        rows = extract_staging_rates_from_quotation(
+            db,
+            quotation=quotation,
+            organization_id=current_user.organization_id,
+            user_id=current_user.id,
+            region=payload.region,
+            city=payload.city,
+            rate_type=payload.rate_type,
+            consent_flag=payload.consent_flag,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return {"staged_count": len(rows), "staging_ids": [str(r.id) for r in rows]}
+
+
+@router.post("/vendor-quote-staging/import-csv", response_model=dict)
+async def import_vendor_quote_csv(
+    dry_run: bool = Form(default=True),
+    file: UploadFile = File(...),
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Only .csv files are supported",
+        )
+    raw = await file.read()
+    return import_vendor_quote_rates_csv(
+        db,
+        raw_bytes=raw,
+        organization_id=current_user.organization_id,
+        user_id=current_user.id,
+        dry_run=dry_run,
+    )
+
+
+@router.post("/vendor-quote-staging/review", response_model=dict)
+def review_vendor_quote_staging(
+    payload: VendorQuoteReviewRequest,
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        return review_and_publish_staging_rates(
+            db,
+            staging_ids=payload.staging_ids,
+            action=payload.action,
+            organization_id=current_user.organization_id,
+            admin_user_id=current_user.id,
+            dry_run=payload.dry_run,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
