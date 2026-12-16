@@ -77,6 +77,10 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await p.getByRole("button", { name: "Calculate Deterministic Estimate" }).click();
   await p.waitForURL("**/estimates/**", { timeout: 25_000 });
   await expect(p.getByText("Expected / Fair Market")).toBeVisible();
+  const expectedCard = p.locator('[role="button"]', { hasText: "Expected / Fair Market" });
+  const expectedTotalText = (await expectedCard.locator(".text-2xl").textContent()) || "";
+  const expectedDigits = expectedTotalText.replace(/[^0-9]/g, "");
+  expect(expectedDigits.length).toBeGreaterThan(2);
 
   // Extract projectId from Saved Projects (a[href$="/scope"] has /projects/<UUID>/scope)
   await p.goto("/projects");
@@ -95,9 +99,12 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
     "What is the estimated cost of this project?"
   );
   await p.getByRole("button", { name: /Send/i }).click();
-  await expect(p.getByText(/Independent Deterministic Cost Estimate/i).first()).toBeVisible({
+  await expect(p.getByText(/Expected \/ Fair Market Cost:/i).first()).toBeVisible({
     timeout: 25_000,
   });
+  const chatBody = (await p.locator("main").last().textContent()) || "";
+  const chatDigits = chatBody.replace(/[^0-9]/g, "");
+  expect(chatDigits).toContain(expectedDigits);
 
   // 5. Upload Quotation PDF -> Analysis Page
   await p.goto(`/projects/${projectId}/quotations/upload`);
