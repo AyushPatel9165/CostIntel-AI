@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Info } from "lucide-react";
 import {
   Bar,
@@ -16,26 +16,19 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CurrencyValue } from "@/components/ui/formatted-value";
+import { CardGridSkeleton, EmptyState, ErrorBanner } from "@/components/ui/states";
 import { fetchEstimate } from "@/lib/api";
 import type { CostEstimate, ScenarioBreakdown } from "@/types/estimate";
 
-function formatCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 export default function EstimateResultsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const [estimate, setEstimate] = useState<CostEstimate | null>(null);
   const [activeScenario, setActiveScenario] = useState<"minimum" | "expected" | "premium">(
     "expected"
   );
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     async function load() {
@@ -43,34 +36,37 @@ export default function EstimateResultsPage() {
         const data = await fetchEstimate(params.id);
         setEstimate(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load estimate");
+        setError(err);
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, [params.id, router]);
+  }, [params.id]);
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
-        Loading cost calculation...
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+        <div className="h-8 w-64 animate-pulse rounded bg-muted" />
+        <CardGridSkeleton cards={4} />
       </div>
     );
   }
 
   if (error || !estimate) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50">
-        <p className="text-sm text-red-700">{error || "Estimate not found"}</p>
-        <Button variant="outline" asChild>
-          <Link href="/dashboard">Return to dashboard</Link>
-        </Button>
+      <div className="mx-auto max-w-3xl px-6 py-16">
+        <ErrorBanner error={error || new Error("Estimate not found")} />
       </div>
     );
   }
 
   const sc: ScenarioBreakdown = estimate.scenarios[activeScenario];
+  const partial =
+    estimate.is_partial === true ||
+    estimate.missing_rates_count > 0 ||
+    estimate.estimate_status?.toLowerCase() === "partial";
+  const estimateStatus = estimate.estimate_status || (partial ? "partial" : "complete");
   const chartData = (["minimum", "expected", "premium"] as const).map((key) => {
     const s = estimate.scenarios[key];
     return {
@@ -106,11 +102,9 @@ export default function EstimateResultsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            {(estimate.is_partial || estimate.missing_rates_count > 0) && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold uppercase text-red-800">
-                Partial Estimate
+            <span className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold uppercase ${partial ? "border-red-300 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+                {estimateStatus}
               </span>
-            )}
             <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700">
               <CheckCircle2 className="h-3.5 w-3.5 text-slate-600" />
               Confidence: <strong className="uppercase">{estimate.confidence_level}</strong> (
@@ -140,6 +134,9 @@ export default function EstimateResultsPage() {
                     <li key={idx}>{w}</li>
                   ))}
                 </ul>
+                {estimate.warnings.length === 0 && estimate.uses_demo_rates && (
+                  <p className="text-xs">One or more components use demo/unverified rates.</p>
+                )}
               </div>
             </div>
           </div>
@@ -156,7 +153,7 @@ export default function EstimateResultsPage() {
           </div>
         )}
 
-        {(estimate.is_partial || estimate.missing_rates_count > 0) && (
+        {partial && (
           <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
@@ -166,9 +163,9 @@ export default function EstimateResultsPage() {
                 </div>
                 <p className="text-xs">
                   Totals below exclude{" "}
-                  {(estimate.missing_roles && estimate.missing_roles.length > 0
-                    ? estimate.missing_roles.join(", ")
-                    : `${estimate.missing_rates_count} missing role(s)`)}
+                  {estimate.missing_roles && estimate.missing_roles.length > 0
+                    ? `${estimate.missing_roles.join(", ")} (${estimate.missing_rates_count} missing rate${estimate.missing_rates_count === 1 ? "" : "s"})`
+                    : `${estimate.missing_rates_count} missing role rate(s)}`}
                   . Those roles are marked unavailable rather than guessed or priced at 0.
                 </p>
               </div>
@@ -207,37 +204,174 @@ export default function EstimateResultsPage() {
             return (
               <Card
                 key={key}
-                className={selected ? "border-slate-900 ring-1 ring-slate-900" : "cursor-pointer"}
+                className={selected ? "border-slate-900 ring-1 ring-slate-900" : ""}
                 onClick={() => setActiveScenario(key)}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selected}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") setActiveScenario(key);
+                }}
               >
                 <CardHeader className="pb-2">
                   <CardDescription className="uppercase tracking-wide">
                     {key === "expected" ? "Expected / Fair Market" : key} Scenario
                   </CardDescription>
                   <CardTitle className="text-2xl">
-                    {formatCurrency(item.total_project_cost, estimate.currency)}
+                    <CurrencyValue amount={item.total_project_cost} currency={estimate.currency} />
                   </CardTitle>
-                  {(estimate.is_partial || estimate.missing_rates_count > 0) && (
+                  {partial && (
                     <span className="text-[11px] font-semibold text-red-700">
                       Partial total (excludes unavailable roles)
+                    </span>
+                  )}
+                  {(estimate.uses_demo_rates ||
+                    Object.values(estimate.component_sourcing || {}).some((v) => v === "DEMO")) && (
+                    <span className="text-[11px] font-semibold text-amber-800">
+                      Includes DEMO / unverified rates
                     </span>
                   )}
                 </CardHeader>
                 <CardContent className="space-y-1 text-xs text-slate-600">
                   <div>
-                    Dev: {formatCurrency(item.development_cost, estimate.currency)} ({item.total_hours} hrs)
+                    Dev: <CurrencyValue amount={item.development_cost} currency={estimate.currency} /> ({item.total_hours} hrs)
                   </div>
                   <div>Timeline: ~{item.timeline_weeks} weeks</div>
                   <div>
-                    Monthly Ops: {formatCurrency(item.recurring_monthly_cost, estimate.currency)} / mo
+                    Monthly Ops: <CurrencyValue amount={item.recurring_monthly_cost} currency={estimate.currency} /> / mo
                   </div>
                   <div>
-                    Annual Cost: {formatCurrency(item.annual_cost, estimate.currency)} / yr
+                    Annual Cost: <CurrencyValue amount={item.annual_cost} currency={estimate.currency} /> / yr
                   </div>
                 </CardContent>
               </Card>
             );
           })}
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Compare scenarios</CardTitle>
+            <CardDescription>
+              Compare total, development, timeline, and recurring costs across all three scenarios.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b text-xs uppercase text-muted-foreground">
+                  <th className="py-2 pr-4">Metric</th>
+                  {(["minimum", "expected", "premium"] as const).map((scenario) => (
+                    <th key={scenario} className="py-2 pr-4 text-right capitalize">{scenario}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {[
+                  ["Total project cost", "total_project_cost", true],
+                  ["Development cost", "development_cost", true],
+                  ["Development hours", "total_hours", false],
+                  ["Timeline (weeks)", "timeline_weeks", false],
+                  ["Monthly recurring", "recurring_monthly_cost", true],
+                  ["Annual cost", "annual_cost", true],
+                ].map(([label, key, isCurrency]) => (
+                  <tr key={String(key)}>
+                    <th className="py-2 pr-4 font-medium">{label}</th>
+                    {(["minimum", "expected", "premium"] as const).map((scenario) => {
+                      const value = estimate.scenarios[scenario][key as keyof ScenarioBreakdown];
+                      return (
+                        <td key={scenario} className="py-2 pr-4 text-right tabular-nums">
+                          {isCurrency
+                            ? <CurrencyValue amount={Number(value)} currency={estimate.currency} />
+                            : `${Number(value).toLocaleString()}${key === "total_hours" ? " hrs" : ""}`}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card className="min-w-0">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Data Coverage &amp; How to Complete
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Coverage: <strong>{estimate.data_coverage_pct}%</strong> · Confidence:{" "}
+                <strong className="uppercase">{estimate.confidence_level}</strong>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-1.5 text-xs text-slate-700">
+              {estimate.missing_roles && estimate.missing_roles.length > 0 ? (
+                <p className="text-red-800">
+                  <strong>Missing role rates:</strong> {estimate.missing_roles.join(", ")} (excluded
+                  from total).
+                </p>
+              ) : (
+                <p>All required WBS roles have rates in the selected market.</p>
+              )}
+              {estimate.uses_demo_rates && (
+                <p className="text-amber-800">
+                  <strong>DEMO components:</strong>{" "}
+                  {Object.entries(estimate.component_sourcing || {})
+                    .filter(([, v]) => v === "DEMO")
+                    .map(([k]) => k)
+                    .join(", ") || "rates"}{" "}
+                  currently use placeholder DEMO figures.
+                </p>
+              )}
+              <p className="text-slate-600">
+                <strong>How to fill gaps:</strong> Collect anonymized vendor quotes using the
+                standard brief and upload them under{" "}
+                <Link
+                  href={`/projects/${estimate.project_id}/quotations/upload`}
+                  className="font-medium text-slate-900 underline"
+                >
+                  Quotation Upload
+                </Link>
+                , or import verified benchmarks in{" "}
+                <Link href="/admin" className="font-medium text-slate-900 underline">
+                  Admin Data
+                </Link>
+                .
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="min-w-0">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Rate Basis: Employee Cost vs Agency Billing Rate
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Selected rate type: <strong className="uppercase">{estimate.rate_type}</strong>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-1.5 text-xs text-slate-700">
+              {estimate.rate_type === "employee" ? (
+                <p>
+                  This estimate reflects <strong>internal employee cost</strong> (productive hourly
+                  cost derived from annual salary, benefits, overhead, and utilization) —{" "}
+                  <strong>not</strong> an external agency billing rate. Agency quotes typically
+                  include vendor margin, account management, and sales overhead.
+                </p>
+              ) : (
+                <p>
+                  This estimate uses <strong>{estimate.rate_type} billing rates</strong> (external
+                  market/vendor billing structure), which differs from internal employee salary
+                  cost. Compare against employee benchmarks in{" "}
+                  <Link href="/benchmarks" className="font-medium text-slate-900 underline">
+                    Market Benchmarks
+                  </Link>
+                  .
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         <Card>
@@ -272,7 +406,9 @@ export default function EstimateResultsPage() {
               <CardDescription>Explicit rules & parameters applied to this tier</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-slate-700">
-              {sc.assumptions.map((a, idx) => (
+              {sc.assumptions.length === 0 ? (
+                <EmptyState title="No assumptions recorded" description="No scenario assumptions were returned for this estimate." className="min-h-36" />
+              ) : sc.assumptions.map((a, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
                   <span>{a}</span>
@@ -287,39 +423,33 @@ export default function EstimateResultsPage() {
               <CardDescription>Section 3.4 deterministic formula line items</CardDescription>
             </CardHeader>
             <CardContent className="space-y-1.5 text-sm">
-              <div className="flex justify-between">
+              <div className="flex justify-between tabular-nums">
                 <span className="text-slate-600">Development Cost</span>
-                <span className="font-medium">{formatCurrency(sc.development_cost, estimate.currency)}</span>
+                <span className="font-medium"><CurrencyValue amount={sc.development_cost} currency={estimate.currency} /></span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Infrastructure Setup + Licenses + 3rd-Party</span>
                 <span className="font-medium">
-                  {formatCurrency(
-                    sc.infrastructure_setup + sc.software_licenses + sc.third_party_services,
-                    estimate.currency
-                  )}
+                  <CurrencyValue amount={sc.infrastructure_setup + sc.software_licenses + sc.third_party_services} currency={estimate.currency} />
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">QA + Project Management + Deployment</span>
                 <span className="font-medium">
-                  {formatCurrency(
-                    sc.qa_and_testing + sc.project_management + sc.deployment,
-                    estimate.currency
-                  )}
+                  <CurrencyValue amount={sc.qa_and_testing + sc.project_management + sc.deployment} currency={estimate.currency} />
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Contingency</span>
-                <span className="font-medium">{formatCurrency(sc.contingency, estimate.currency)}</span>
+                <span className="font-medium"><CurrencyValue amount={sc.contingency} currency={estimate.currency} /></span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Applicable Taxes</span>
-                <span className="font-medium">{formatCurrency(sc.applicable_taxes, estimate.currency)}</span>
+                <span className="font-medium"><CurrencyValue amount={sc.applicable_taxes} currency={estimate.currency} /></span>
               </div>
               <div className="flex justify-between border-t pt-2 font-semibold text-slate-900">
                 <span>Total Project Cost</span>
-                <span>{formatCurrency(sc.total_project_cost, estimate.currency)}</span>
+                <span><CurrencyValue amount={sc.total_project_cost} currency={estimate.currency} /></span>
               </div>
             </CardContent>
           </Card>
@@ -354,7 +484,7 @@ export default function EstimateResultsPage() {
                       {task.rate_missing || task.hourly_rate === null ? (
                         <span className="font-medium text-red-700">Unavailable</span>
                       ) : (
-                        formatCurrency(task.hourly_rate, estimate.currency)
+                        <CurrencyValue amount={task.hourly_rate} currency={estimate.currency} />
                       )}
                     </td>
                     <td className="py-2.5 pr-4 text-xs text-slate-500">{task.rate_source}</td>
@@ -362,7 +492,7 @@ export default function EstimateResultsPage() {
                       {task.rate_missing || task.line_cost === null ? (
                         <span className="text-red-700">Unavailable</span>
                       ) : (
-                        formatCurrency(task.line_cost, estimate.currency)
+                        <CurrencyValue amount={task.line_cost} currency={estimate.currency} />
                       )}
                     </td>
                   </tr>

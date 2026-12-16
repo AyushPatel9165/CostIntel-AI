@@ -87,7 +87,14 @@ def _format_deterministic_summary(state: ConsultantState) -> str:
         if not ce.get("available"):
             return ce.get("message", "I do not have cost data for this project yet.")
         curr = ce["currency"]
-        lines = [
+        lines = []
+        if ce.get("is_partial"):
+            missing_str = ", ".join(ce.get("missing_roles") or []) or "unspecified"
+            lines.append(
+                f"PARTIAL ESTIMATE WARNING: This is a partial estimate because rates are unavailable for roles ({missing_str}); "
+                "those roles are excluded from totals."
+            )
+        lines.extend([
             f"Independent Deterministic Cost Estimate (Source: CostEstimate {ce['estimate_id']}):",
             f"- Minimum Reasonable Cost: {curr} {ce['minimum_cost']:,.2f}",
             f"- Expected / Fair Market Cost: {curr} {ce['expected_cost']:,.2f}",
@@ -97,13 +104,7 @@ def _format_deterministic_summary(state: ConsultantState) -> str:
             f"- Annual Cost (12x monthly + maintenance): {curr} {ce['annual_cost']:,.2f}",
             f"- Confidence: {ce['confidence_level']}",
             f"- Status: {ce.get('estimate_status', 'complete')}",
-        ]
-        if ce.get("is_partial"):
-            missing_str = ", ".join(ce.get("missing_roles") or []) or "unspecified"
-            lines.append(
-                f"PARTIAL ESTIMATE WARNING: Missing rates for roles ({missing_str}); "
-                "those roles are marked unavailable and excluded from totals."
-            )
+        ])
         if ce.get("uses_demo_rates"):
             lines.append("Note: DEMO - UNVERIFIED placeholder rates/components were used.")
         return "\n".join(lines)
@@ -356,6 +357,14 @@ def run_consultant_graph(
             user_text=state["user_message"],
             deterministic_fallback=det_summary,
         )
+        ce_out = state["tool_outputs"].get("cost_estimation", {})
+        if isinstance(ce_out, dict) and ce_out.get("is_partial"):
+            first_sentence = safe_text.split(".", 1)[0].split("\n", 1)[0].lower()
+            if "partial" not in first_sentence:
+                safe_text = (
+                    "This is a partial estimate because some role rates are unavailable. "
+                    + safe_text
+                )
         return {
             "deterministic_summary": det_summary,
             "final_response": safe_text,
