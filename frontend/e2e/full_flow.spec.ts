@@ -77,10 +77,12 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await p.getByRole("button", { name: "Calculate Deterministic Estimate" }).click();
   await p.waitForURL("**/estimates/**", { timeout: 25_000 });
   await expect(p.getByText("Expected / Fair Market")).toBeVisible();
-  const expectedCard = p.locator('[role="button"]', { hasText: "Expected / Fair Market" });
-  const expectedTotalText = (await expectedCard.locator(".text-2xl").textContent()) || "";
-  const expectedDigits = expectedTotalText.replace(/[^0-9]/g, "");
-  expect(expectedDigits.length).toBeGreaterThan(2);
+  const expectedScenario = p.getByText("Expected / Fair Market Scenario", { exact: true });
+  const expectedTotalText =
+    (await expectedScenario.locator("xpath=../h3").textContent()) || "";
+  const expectedAmount = Number(expectedTotalText.replace(/[^\d.]/g, ""));
+  expect(Number.isFinite(expectedAmount)).toBe(true);
+  expect(expectedAmount).toBeGreaterThan(0);
 
   // Extract projectId from Saved Projects (a[href$="/scope"] has /projects/<UUID>/scope)
   await p.goto("/projects");
@@ -102,9 +104,15 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await expect(p.getByText(/Expected \/ Fair Market Cost:/i).first()).toBeVisible({
     timeout: 25_000,
   });
-  const chatBody = (await p.locator("main").last().textContent()) || "";
-  const chatDigits = chatBody.replace(/[^0-9]/g, "");
-  expect(chatDigits).toContain(expectedDigits);
+  const chatResponse =
+    (await p.getByText(/Expected \/ Fair Market Cost:/i).first().textContent()) || "";
+  const chatExpectedCost = chatResponse.match(
+    /Expected \/ Fair Market Cost:\s*INR\s*([\d,]+(?:\.\d+)?)/i
+  );
+  expect(chatExpectedCost).not.toBeNull();
+  expect(Math.round(Number(chatExpectedCost![1].replace(/,/g, "")))).toBe(
+    Math.round(expectedAmount)
+  );
 
   // 5. Upload Quotation PDF -> Analysis Page
   await p.goto(`/projects/${projectId}/quotations/upload`);
