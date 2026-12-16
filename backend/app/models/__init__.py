@@ -23,6 +23,7 @@ from app.models.costing import (
     RegionalRate,
 )
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument, RetrievalLog
+from app.models.ml import MLModelVersion
 from app.models.organization import Organization
 from app.models.pricing_data import (
     CloudPricing,
@@ -65,6 +66,7 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeDocument",
     "LlmApiPricing",
+    "MLModelVersion",
     "Organization",
     "PricingSource",
     "Project",

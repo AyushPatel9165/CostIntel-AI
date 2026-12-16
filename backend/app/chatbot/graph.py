@@ -77,9 +77,17 @@ def _format_deterministic_summary(state: ConsultantState) -> str:
             )
         return "\n".join(lines)
     if intent == "ml_prediction":
+        ml_out = outputs.get("ml_prediction") or {}
+        if ml_out.get("available"):
+            return (
+                f"ML suggestion (advisory only, never overrides deterministic engine): "
+                f"{ml_out.get('predicted_cost')} "
+                f"(model {ml_out.get('model_version')}, n={ml_out.get('dataset_size')}, "
+                f"MAE={ml_out.get('mae')}, MAPE={ml_out.get('mape')}%)."
+            )
         return (
-            "ML Prediction (historical effort/cost modeling) is not available yet (Phase 9). "
-            "All current estimates come from the deterministic costing engine."
+            "ML model available nahi (Phase 9). "
+            "Falling back to the deterministic costing engine for all project estimates."
         )
 
     if intent == "cost_estimation":
@@ -337,9 +345,16 @@ def run_consultant_graph(
         }
 
     def ml_stub_node(state: ConsultantState) -> Dict[str, Any]:
+        from app.ml.registry import predict_ml_suggestion
+
+        features: Dict[str, Any] = {}
+        if project is not None and getattr(project, "category", None):
+            features["category"] = project.category
+        ml_out = predict_ml_suggestion(db, features=features)
+        status = "ok" if ml_out.get("available") else "fallback_deterministic"
         return {
-            "tool_calls": [{"tool": "ml_prediction", "status": "stub_phase_9"}],
-            "tool_outputs": {"ml_prediction": {"available": False, "message": "not available yet (Phase 9)"}},
+            "tool_calls": [{"tool": "ml_prediction", "status": status}],
+            "tool_outputs": {"ml_prediction": ml_out},
         }
 
     def final_node(state: ConsultantState) -> Dict[str, Any]:

@@ -32,3 +32,17 @@
 - **Volume:** At least **500–1,000+ validated, post-2022 completed project records** across target categories (Web/SaaS, AI/Automation, Data Engineering, Cloud/DevOps).
 - **Required Schema Consistency:** Structured modules/integrations, complexity/security tiers, actual role-wise hours, actual timeline weeks, region/city, engagement type (`employee` vs `agency`/`freelancer`), currency with timestamp, and actual delivered cost (collected with explicit consent via anonymized vendor quotes and completed project actuals).
 - **Validation Readiness:** Enough temporal spread for time-based train/test splits without data leakage, plus baseline comparison against the deterministic engine (MAE, RMSE, R², WAPE).
+
+
+## How 500+ Real Non-Demo Records Will Be Collected (Phase 9 Readiness)
+
+Training in `backend/app/ml/dataset_loader.py` is strictly blocked (`TrainingBlockedError`) whenever any `is_demo=True` row is present or fewer than `500` real non-demo records exist. To reach `>= 500` verified records without fabricating data:
+
+1. **Consented Vendor Quotations (`docs/VENDOR_QUOTATION_KIT.md`):**
+   Collect itemized vendor quotes with explicit `consent_flag=true` across standardized project briefs, extracting role-wise hours, rates, modules, integrations, and total cost.
+2. **Completed Project Actuals & Post-Mortems:**
+   Record actual delivered effort (hours by role), actual cloud/API spend, and final project cost from real client engagements once completed.
+3. **Verified Historical Benchmarks (ODbL / CC-BY / Public Academic Datasets):**
+   Ingest only modern software/IT/SaaS datasets whose license is explicitly verified (`UNVERIFIED` licenses remain excluded) and whose features map cleanly to `module_count`, `integration_count`, `complexity`, and `security_level`.
+4. **Advisory-Only Contract:**
+   Even after `>= 500` real records are collected and a model is registered in `ml_model_versions`, predictions are surfaced strictly as an `"ML suggestion"` and never override the deterministic costing engine.
