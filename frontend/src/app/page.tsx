@@ -130,8 +130,8 @@ export default function HomePage() {
         <div
           className={`absolute inset-0 transition-colors duration-500 ${
             isDark
-              ? "bg-gradient-to-b from-[#040914]/65 via-[#040914]/42 to-[#040914]/82"
-              : "bg-gradient-to-b from-sky-50/72 via-white/50 to-slate-100/82"
+              ? "bg-gradient-to-b from-[#040914]/65 via-[#040914]/45 to-[#040914]/85"
+              : "bg-gradient-to-b from-white/85 via-sky-50/80 to-slate-100/90"
           }`}
         />
       </div>
@@ -328,8 +328,8 @@ export default function HomePage() {
           <section
             className={`mx-auto max-w-2xl rounded-2xl border px-6 py-6 text-center shadow-xl backdrop-blur-md transition-colors duration-300 sm:px-8 ${
               isDark
-                ? "border-slate-700/70 bg-[#0b1324]/75"
-                : "border-slate-900/12 bg-white/82"
+                ? "border-slate-700/70 bg-[#0b1324]/80"
+                : "border-slate-900/15 bg-white/90"
             }`}
           >
             <p
@@ -379,8 +379,8 @@ export default function HomePage() {
                     key={item.stepLabel}
                     className={`min-w-0 rounded-2xl border p-5 shadow-lg backdrop-blur-md transition-all duration-200 hover:-translate-y-1 ${
                       isDark
-                        ? "border-slate-700/70 bg-[#0b1324]/78 hover:border-sky-400/50"
-                        : "border-slate-900/12 bg-white/82 hover:border-sky-600/40"
+                        ? "border-slate-700/70 bg-[#0b1324]/80 hover:border-sky-400/50"
+                        : "border-slate-900/15 bg-white/90 hover:border-sky-600/40"
                     }`}
                   >
                     <span
@@ -443,8 +443,8 @@ export default function HomePage() {
                     key={pillar.title}
                     className={`min-w-0 rounded-2xl border p-5 shadow-lg backdrop-blur-md transition-all duration-200 hover:-translate-y-1 ${
                       isDark
-                        ? "border-slate-700/70 bg-[#0b1324]/78 hover:border-sky-400/50"
-                        : "border-slate-900/12 bg-white/82 hover:border-sky-600/40"
+                        ? "border-slate-700/70 bg-[#0b1324]/80 hover:border-sky-400/50"
+                        : "border-slate-900/15 bg-white/90 hover:border-sky-600/40"
                     }`}
                   >
                     <span
@@ -498,8 +498,8 @@ export default function HomePage() {
                     key={cap.title}
                     className={`min-w-0 rounded-2xl border p-5 shadow-lg backdrop-blur-md transition-all duration-200 hover:-translate-y-1 ${
                       isDark
-                        ? "border-slate-700/70 bg-[#0b1324]/78 hover:border-sky-400/50"
-                        : "border-slate-900/12 bg-white/82 hover:border-sky-600/40"
+                        ? "border-slate-700/70 bg-[#0b1324]/80 hover:border-sky-400/50"
+                        : "border-slate-900/15 bg-white/90 hover:border-sky-600/40"
                     }`}
                   >
                     <span
@@ -531,8 +531,8 @@ export default function HomePage() {
           <section
             className={`rounded-2xl border p-7 text-center shadow-xl backdrop-blur-md sm:p-9 ${
               isDark
-                ? "border-slate-700/70 bg-[#0b1324]/78"
-                : "border-slate-900/12 bg-white/82"
+                ? "border-slate-700/70 bg-[#0b1324]/80"
+                : "border-slate-900/15 bg-white/90"
             }`}
           >
             <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">
