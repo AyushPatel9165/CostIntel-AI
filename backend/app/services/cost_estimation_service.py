@@ -77,7 +77,11 @@ def load_rates_for_market(
             or_(RegionalRate.expires_at.is_(None), RegionalRate.expires_at >= ref_date),
             DeveloperRole.is_active.is_(True),
         )
-        .order_by(RegionalRate.effective_date.desc(), RegionalRate.created_at.desc())
+        .order_by(
+            RegionalRate.is_demo.asc(),
+            RegionalRate.effective_date.desc(),
+            RegionalRate.created_at.desc(),
+        )
     )
     rows = db.execute(stmt).all()
 
@@ -149,7 +153,10 @@ def load_rates_for_market(
                 )
 
     merged = dict(region_wide)
-    merged.update(fallback_other)
+    if city:
+        for rc, entry in fallback_other.items():
+            if rc not in merged or merged[rc].is_demo or not entry.is_demo:
+                merged[rc] = entry
     merged.update(exact_city)
     return merged
 
