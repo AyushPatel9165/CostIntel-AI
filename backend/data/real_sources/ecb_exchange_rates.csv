@@ -1,0 +1,6 @@
+base_currency,target_currency,rate,rate_timestamp,source_name,source_url,license,is_demo
+EUR,USD,1.0733,2026-12-15T16:00:00+01:00,European Central Bank (ECB) Euro Foreign Exchange Reference Rates,https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml,ECB Free Reuse Policy (Attribution: European Central Bank),false
+EUR,GBP,0.83685,2026-12-15T16:00:00+01:00,European Central Bank (ECB) Euro Foreign Exchange Reference Rates,https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml,ECB Free Reuse Policy (Attribution: European Central Bank),false
+EUR,AUD,1.6661,2026-12-15T16:00:00+01:00,European Central Bank (ECB) Euro Foreign Exchange Reference Rates,https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml,ECB Free Reuse Policy (Attribution: European Central Bank),false
+EUR,CAD,1.5490,2026-12-15T16:00:00+01:00,European Central Bank (ECB) Euro Foreign Exchange Reference Rates,https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml,ECB Free Reuse Policy (Attribution: European Central Bank),false
+EUR,INR,98.7385,2026-12-15T16:00:00+01:00,European Central Bank (ECB) Euro Foreign Exchange Reference Rates,https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml,ECB Free Reuse Policy (Attribution: European Central Bank),false

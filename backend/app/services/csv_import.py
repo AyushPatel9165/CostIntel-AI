@@ -52,6 +52,7 @@ class _BaseRateCsvRow(BaseModel):
     effective_date: date
     expires_at: Optional[date] = None
     verification_status: str
+    license: Optional[str] = None
     is_demo: bool = False
 
     @field_validator("region")
@@ -117,6 +118,7 @@ class CloudPricingRow(BaseModel):
     effective_date: date
     expires_at: Optional[date] = None
     verification_status: str
+    license: Optional[str] = None
     is_demo: bool = False
 
     @field_validator("currency")
@@ -148,6 +150,7 @@ class LlmApiPricingRow(BaseModel):
     effective_date: date
     expires_at: Optional[date] = None
     verification_status: str
+    license: Optional[str] = None
     is_demo: bool = False
 
     @field_validator("currency")
@@ -174,6 +177,7 @@ class ExchangeRateRow(BaseModel):
     rate_timestamp: datetime
     source_name: str = Field(min_length=2, max_length=255)
     source_url: str = Field(min_length=4, max_length=500)
+    license: Optional[str] = None
     is_demo: bool = False
 
     @field_validator("base_currency", "target_currency")
@@ -209,14 +213,18 @@ def _get_or_create_source(
     collection_date: date,
     verification_status: str,
     is_demo: bool,
+    license_name: Optional[str] = None,
 ) -> PricingSource:
     existing = db.scalar(select(PricingSource).where(PricingSource.name == source_name))
     if existing is not None:
+        if license_name and not existing.license:
+            existing.license = license_name
         return existing
     src = PricingSource(
         name=source_name,
         source_type="csv_import",
         source_url=source_url,
+        license=license_name,
         region=region,
         currency=currency,
         collection_date=collection_date,
@@ -370,6 +378,7 @@ def process_csv_import(
                     collection_date=row.collection_date,
                     verification_status=row.verification_status,
                     is_demo=row.is_demo,
+                    license_name=row.license,
                 )
                 conv = convert_salary_to_productive_hourly_rate(
                     annual_salary=row.annual_salary,
@@ -408,6 +417,7 @@ def process_csv_import(
                     collection_date=row.collection_date,
                     verification_status=row.verification_status,
                     is_demo=row.is_demo,
+                    license_name=row.license,
                 )
                 db.add(
                     RegionalRate(
@@ -490,7 +500,7 @@ def process_csv_import(
                 name=ds_name,
                 dataset_type=template_type,
                 source_url=getattr(first, "source_url", None),
-                license="Imported CSV",
+                license=getattr(first, "license", None) or "Imported CSV",
                 region=getattr(first, "region", "Global"),
                 currency=getattr(first, "currency", getattr(first, "base_currency", "INR")),
                 collection_date=getattr(first, "collection_date", date.today()),
