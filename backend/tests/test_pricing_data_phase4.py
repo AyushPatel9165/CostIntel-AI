@@ -388,4 +388,110 @@ def test_component_sourcing_and_employee_rate_notice(
     assert body["component_sourcing"]["infra"] == "DEMO"
     assert body["component_sourcing"]["licenses"] == "DEMO"
     assert body["component_sourcing"]["monthly"] == "DEMO"
+    assert body["component_sourcing"]["ratios"] == "assumption"
+    assert body["component_sourcing"]["tax_gst"] == "sourced"
     assert body["uses_demo_rates"] is True
+
+
+def test_partial_estimate_strict_blocking_reports_and_unverified_llm_api(
+    client: TestClient, db_session: Session
+) -> None:
+    from app.chatbot.graph import _format_deterministic_summary
+    from app.chatbot.tools import tool_cost_estimation
+
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "part_llm@orga.in", "Partial LLM Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    # 1. Missing role in non-strict mode -> partial estimate, rate & line_cost are None (not 0.00)
+    part_res = client.post(
+        "/api/v1/estimates",
+        headers=headers,
+        json={
+            "project_name": "Europe Partial Build",
+            "category": "API and Backend Development",
+            "region": "Europe",
+            "rate_type": "agency",
+            "currency": "EUR",
+            "strict_rates": False,
+            "explicit_tasks": [
+                {"title": "Core API", "role_code": "backend_dev", "estimated_hours": 40}
+            ],
+        },
+    )
+    assert part_res.status_code == 201
+    part = part_res.json()
+    assert part["is_partial"] is True
+    assert part["estimate_status"] == "partial"
+    assert part["missing_roles"] == ["backend_dev"]
+    assert part["component_sourcing"]["ratios"] == "assumption"
+    assert part["component_sourcing"]["tax_gst"] == "assumption"
+    wbs_task = part["scenarios"]["expected"]["wbs_tasks"][0]
+    assert wbs_task["rate_missing"] is True
+    assert wbs_task["hourly_rate"] is None
+    assert wbs_task["line_cost"] is None
+
+    # 2. Strict mode blocks missing role with 422
+    strict_res = client.post(
+        "/api/v1/estimates",
+        headers=headers,
+        json={
+            "project_name": "Europe Strict Build",
+            "category": "API and Backend Development",
+            "region": "Europe",
+            "rate_type": "agency",
+            "currency": "EUR",
+            "strict_rates": True,
+            "explicit_tasks": [
+                {"title": "Core API", "role_code": "backend_dev", "estimated_hours": 40}
+            ],
+        },
+    )
+    assert strict_res.status_code == 422
+    assert "backend_dev" in strict_res.json()["detail"]["missing_roles"]
+
+    # 3. Reports include PARTIAL ESTIMATE warning & ratios: assumption
+    pid = part["project_id"]
+    pdf_res = client.post(f"/api/v1/projects/{pid}/reports/pdf", headers=headers)
+    xlsx_res = client.post(f"/api/v1/projects/{pid}/reports/excel", headers=headers)
+    assert pdf_res.status_code == 201
+    assert xlsx_res.status_code == 201
+
+    # 4. Chatbot output includes PARTIAL ESTIMATE WARNING
+    from uuid import UUID
+    from app.models.project import Project
+    from app.models.user import User
+
+    proj_obj = db_session.get(Project, UUID(pid))
+    user_obj = db_session.scalar(select(User).where(User.email == "part_llm@orga.in"))
+    assert proj_obj is not None and user_obj is not None
+    ce_out, _, _ = tool_cost_estimation(
+        db_session, project=proj_obj, user=user_obj, user_text="estimate"
+    )
+    assert ce_out["is_partial"] is True
+    chat_txt = _format_deterministic_summary(
+        {"intent": "cost_estimation", "tool_outputs": {"cost_estimation": ce_out}}
+    )
+    assert "PARTIAL ESTIMATE WARNING" in chat_txt
+    assert "backend_dev" in chat_txt
+
+    # 5. Unverified LLM row returned by GET /benchmarks/llm-pricing with verification_status='unverified'
+    llm_csv = (
+        "provider,model_name,input_price_per_1m_tokens,output_price_per_1m_tokens,"
+        "currency,source_name,source_url,collection_date,effective_date,verification_status,is_demo\n"
+        "OpenAI,gpt-4o-mini,0.15,0.60,USD,OpenAI API Pricing,https://openai.com/api/pricing/,"
+        "2026-12-16,2026-12-16,unverified,false\n"
+    ).encode("utf-8")
+    imp = client.post(
+        "/api/v1/admin/imports/csv",
+        headers=headers,
+        data={"template_type": "llm_api_pricing", "dry_run": "false"},
+        files={"file": ("llm.csv", llm_csv, "text/csv")},
+    )
+    assert imp.status_code == 200
+    assert imp.json()["status"] == "committed"
+
+    llm_list = client.get("/api/v1/benchmarks/llm-pricing", headers=headers)
+    assert llm_list.status_code == 200
+    rows = llm_list.json()
+    assert any(r["model_name"] == "gpt-4o-mini" and r["verification_status"] == "unverified" for r in rows)

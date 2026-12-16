@@ -180,10 +180,14 @@ def test_missing_rate_non_strict_warns_and_never_guesses() -> None:
         engine_input=engine_input, rates_by_role={}, config_map=_base_config()
     )
     assert out.missing_rates == ["ai_engineer"]
+    assert out.is_partial is True
+    assert out.estimate_status == "partial"
     assert out.confidence_level == "low"
     assert out.data_coverage_pct == Decimal("0.00")
+    assert out.scenarios["expected"].wbs_tasks[0].hourly_rate is None
+    assert out.scenarios["expected"].wbs_tasks[0].line_cost is None
     assert out.scenarios["expected"].development_cost == Decimal("0.00")
-    assert any("Missing regional rates" in w for w in out.warnings)
+    assert any("PARTIAL ESTIMATE" in w and "Missing regional rates" in w for w in out.warnings)
 
 
 def test_missing_rate_strict_raises_error() -> None:
