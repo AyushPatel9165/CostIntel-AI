@@ -1,122 +1,528 @@
-# CostIntel AI — IT Project Cost Intelligence & Company Comparison Platform
+# CostIntel AI
 
-Independent, deterministic, bottom-up IT & AI project cost estimation and vendor quotation comparison platform.
+**Independent, deterministic IT project cost intelligence and vendor quotation analysis**
 
-## Project Status
+CostIntel AI helps organizations estimate software, AI, cloud, data and cybersecurity project costs before selecting a supplier. It converts project requirements into a traceable work breakdown structure, calculates three cost scenarios, benchmarks regional rates, analyzes vendor quotations and generates audit-ready reports.
 
-- **Phase 1 (Complete):** Monorepo architecture (`backend/`, `frontend/`), PostgreSQL + Docker Compose, FastAPI + SQLAlchemy + Alembic migrations (`organizations`, `users`, `projects`, `audit_logs`), bcrypt password hashing, JWT auth, RBAC, organization-level data isolation, Next.js + TypeScript + Tailwind + shadcn/ui auth & dashboard, and `pytest` tests.
-- **Phase 2 (Complete):** Deterministic bottom-up cost estimation engine (`backend/app/costing/`), Alembic migration `20261215_0002` (`developer_roles`, `regional_rates`, `pricing_sources`, `estimation_config`, `project_requirements`, `project_modules`, `tasks`, `cost_estimates`, `cost_components`), salary-to-hourly converter, `DEMO - UNVERIFIED` seed rates with explicit warnings & low-confidence flag, `POST /api/v1/estimates`, `GET /api/v1/estimates/{id}`, `GET /api/v1/projects/{id}/estimates`, New Project Estimator & Recharts Cost Results UI, and unit/integration tests.
-- **Phase 3 (Complete):** Requirement Analyzer & Scope Breakdown (`backend/app/llm/` provider abstraction with Gemini free tier, Ollama, and deterministic `rules_only` fallback; `20261215_0004` migration; `POST /projects/{id}/analyze`, `GET/PUT /projects/{id}/requirements`, `POST/GET /projects/{id}/scope`; Conversational Project Builder `/projects/builder` and editable Scope Breakdown `/projects/[id]/scope` wired to deterministic WBS & cost engine).
-- **Phase 4 (Complete):** India-first & global pricing data management (`20261215_0003` migration: `exchange_rates`, `dataset_inventory`, `import_batches`, `cloud_pricing`, `llm_api_pricing`), CSV import pipeline with row-by-row Pydantic validation, currency-mixing rejection, original file preservation, dry-run & batch rollback, latest effective/non-expired rate resolution with explicit fallback warnings & verification-based confidence, Admin Data Manager (`/admin`) and Market Benchmark Explorer (`/benchmarks`).
-- **Phase 5 (Complete):** Company Intelligence, Discovery & Comparison (`20261215_0005` migration: `companies`, `company_services`, `company_locations`, `company_portfolio`, `company_reviews`, `company_certifications`, `company_verification`), strictly 3 `DEMO COMPANY` seed rows (`is_demo=true`), provenance-tracked CSV import & rollback, explainable weighted scoring (missing data treated as `unknown` without penalty), Discovery (`/companies`), Profile (`/companies/[id]`), and 2–5 company Comparison (`/companies/compare`).
-- **Phase 6 (Complete):** Quotation Upload, Extraction & Comparison (`20261215_0006` migration: `uploaded_documents`, `quotations`, `quotation_line_items`, `risk_findings`), magic-byte + zip-bomb + path-traversal validation, private org-isolated storage & authenticated download, local PDF/DOCX/XLSX/CSV extraction with explicit LLM consent gate, deterministic quote-vs-estimate comparison with neutral evidence-backed findings, and Quotation Upload/Analysis/Risk UI.
-- **Phase 7 (Complete):** AI Project Cost Consultant Chatbot (`20261215_0007` migration: `conversations`, `chat_messages`), LangGraph `StateGraph` orchestrator (`backend/app/chatbot/`) with deterministic tools, prompt-injection sanitizer, number-guard blocking ungrounded figures, SSE streaming (`/api/v1/conversations/{id}/messages`), chat file attachment, per-user rate limiting, and responsive Chat Workspace (`/chat`).
-- **Phase 8 (Complete):** RAG & Verified Source Retrieval (`20261215_0008` migration: `knowledge_documents`, `knowledge_chunks`, `retrieval_logs`), overlapping chunking, CPU `sentence-transformers` + FAISS index with automatic BM25/keyword fallback, SQL-level organization isolation, 2 `DEMO` seed documents, real `market_research` LangGraph node with citations, org-isolated Similar Projects (`/projects/{id}/similar`), Admin Knowledge Base (`/admin/knowledge`), and Data Source Explorer (`/data-sources`).
-- **Phase 9 (Skipped):** ML training and prediction pipelines (deferred until validated historical project datasets exist).
-- **Phase 10 (Complete):** Analytics Dashboard, PDF/Excel Reporting & Admin Governance (`20261215_0009` migration: `project_reports` + user preference columns), org-isolated currency-separated Dashboard (`/dashboard`), ReportLab PDF & OpenPyXL Excel exports (`/projects/[id]/reports`, audit-logged private downloads), Saved Projects (`/projects`), Chat History (`/chat/history`), User Settings (`/settings` with password change & estimation defaults), Admin Dashboard (`/admin` with Users/Roles, filterable Audit Logs, Data Freshness, Source Verification, and honest `not_trained` ML status), and enterprise Landing Page (`/`).
-- **Phase 11 (Complete):** Security hardening, testing, performance & deployment (`backend/app/core/rate_limit.py` for login/register/upload/chat, HTTP security headers & tightened CORS in `backend/app/main.py`, production secret enforcement, `selectinload` N+1 fix in `report_service.py`, cross-org negative tests & E2E integration tests, coverage report, dependency audits, non-root `Dockerfile.prod` + `docker-compose.prod.yml`).
+> Cost figures are calculated by the deterministic backend. The LLM layer may structure requirements or explain evidence, but it cannot invent rates, hours or project totals.
 
-See [docs/PROJECT_SPEC.md](./docs/PROJECT_SPEC.md) and [docs/IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for full details.
+---
 
-### Product & Engineering Documents
+## Table of Contents
 
-- [Product requirements](./docs/prd.md)
-- [Architecture](./docs/architecture.md)
-- [Engineering and AI rules](./docs/Rules.md)
-- [Phase plan and status](./docs/phases.md)
-- [Design system](./docs/design.md)
-- [Project memory and handoff](./docs/memory.md)
+- [Overview](#overview)
+- [Core Features](#core-features)
+- [How It Works](#how-it-works)
+- [Architecture](#architecture)
+- [Technology Stack](#technology-stack)
+- [Repository Structure](#repository-structure)
+- [Frontend Routes](#frontend-routes)
+- [Local Development](#local-development)
+- [Docker Setup](#docker-setup)
+- [Testing](#testing)
+- [Security](#security)
+- [Demo and Source Data](#demo-and-source-data)
+- [Documentation](#documentation)
+- [Current Limitations](#current-limitations)
 
-## Run without Docker (Local SQLite + Dev Servers)
+---
 
-If Docker Desktop is unavailable or disk space is limited, you can run CostIntel AI locally using `.venv` and SQLite (`backend/data/local.db` by default; set `DATABASE_URL` to use PostgreSQL):
+## Overview
+
+CostIntel AI provides an independent alternative to opaque supplier estimates:
+
+- Buyers receive **Minimum, Expected and Premium** cost scenarios.
+- Estimates are derived from project modules, roles, hours and documented regional rates.
+- Vendor quotations are compared with the independent estimate, never used to create it.
+- Missing, stale, demo or unverified data is displayed honestly instead of being treated as a verified value.
+- Data, projects, chats, quotations and reports remain organization- and user-scoped.
+
+### Who it is for
+
+- Business owners and project sponsors
+- Procurement and finance teams
+- Product and engineering leaders
+- Consultants and analysts
+- Organization administrators
+- Pricing and data administrators
+
+---
+
+## Core Features
+
+### Project estimation
+
+- Natural-language requirement analysis
+- Gemini, Ollama or rules-only analysis providers
+- Editable modules, tasks, roles, dependencies and effort
+- Deterministic bottom-up cost engine
+- Minimum, Expected and Premium scenarios
+- Employee salary-to-hourly conversion
+- Infrastructure, licenses, third-party, QA, PM, deployment and tax components
+- Recurring monthly and annual operating costs
+- Confidence, data coverage and missing-rate reporting
+
+### Vendor quotation analysis
+
+- PDF, DOCX, XLSX, CSV and image upload
+- Magic-byte, archive and file-size validation
+- Private organization-isolated document storage
+- Local text extraction
+- Optional LLM extraction with explicit consent
+- Manual quotation entry and editing
+- Currency normalization with timestamped exchange rates
+- Evidence-based risk and scope-gap findings
+- Duplicate line-item, recurring-charge, timeline and missing-documentation checks
+
+### Company intelligence
+
+- Company discovery and filtering
+- 2–5 company comparison
+- Explainable weighted scoring
+- Missing data remains unknown rather than receiving a penalty
+- Service, portfolio, review and certification records
+- Provenance and verification states
+- Demo company warnings
+
+### Market and source data
+
+- Regional role-rate explorer
+- Pricing source explorer
+- Exchange-rate data
+- Dataset inventory
+- LLM API pricing
+- CSV import with validation, dry-run and rollback
+- Vendor quote staging and 3-vendor publication threshold
+- ECB exchange-rate refresh and Azure cloud-pricing refresh
+
+### AI consultant
+
+- Project-aware LangGraph conversations
+- SSE streaming responses
+- Deterministic tool use
+- Prompt-injection and ungrounded-number guards
+- Knowledge retrieval with citations
+- FAISS semantic retrieval with keyword fallback
+- Quotation attachment inside a linked project conversation
+
+### Dashboard and exports
+
+- Organization-level analytics
+- Currency-separated cost totals
+- Recent project, estimate and quotation activity
+- Project reports in PDF and Excel
+- Private, audit-logged report downloads
+- Saved project and chat history views
+
+### Administration
+
+- Organization users and role management
+- Filterable audit logs
+- Data freshness and source verification summaries
+- Pricing, company and knowledge data management
+- Import batches and rollback
+- Honest `not_trained` ML status
+
+---
+
+## How It Works
+
+```text
+1. Register or sign in
+       |
+       v
+2. Create or describe a project
+       |
+       v
+3. Analyze structured requirements
+       |
+       v
+4. Review/edit modules and WBS tasks
+       |
+       v
+5. Deterministic cost engine creates 3 scenarios
+       |
+       v
+6. Review costs, assumptions, sources and confidence
+       |
+       v
+7. Upload or manually add a vendor quotation
+       |
+       v
+8. Compare quotation against the independent estimate
+       |
+       v
+9. Review findings and export PDF/Excel reports
+```
+
+The cost engine owns project arithmetic. The LLM does not calculate or silently alter authoritative rates or totals.
+
+---
+
+## Architecture
+
+```text
+                  Browser
+                    |
+                    v
+          Next.js 15 Frontend
+       React 19 / TypeScript / Tailwind
+                    |
+          /api/v1 HTTP + cookies
+                    |
+                    v
+          FastAPI Backend
+        Pydantic / SQLAlchemy
+                    |
+       +------------+------------+
+       |            |            |
+       v            v            v
+   Auth/RBAC   Domain Services  RAG
+   Organizations Estimation     FAISS
+   Audit         Quotations     Keyword fallback
+   Reports       Company data
+       |            |            |
+       +------------+------------+
+                    |
+                    v
+       PostgreSQL / SQLite database
+                    |
+       Private upload/report storage
+```
+
+### Request boundaries
+
+- All tenant-sensitive backend queries are organization-scoped.
+- Chat conversations are also scoped to the authenticated user.
+- Company and public benchmark records are read-only global data sources.
+- Uploaded quotation files and generated reports require authenticated private-storage authorization.
+- Mutations use role guards and cookie-based CSRF protection.
+
+---
+
+## Technology Stack
+
+### Frontend
+
+| Technology | Purpose |
+|---|---|
+| Next.js 15 App Router | Application pages and routing |
+| React 19 | UI components |
+| TypeScript | Typed frontend contracts |
+| Tailwind CSS 3 | Utility-first styling |
+| Radix/shadcn-style primitives | Button, card, input and label components |
+| Lucide React | Icons |
+| Recharts | Cost and dashboard visualizations |
+| Playwright | End-to-end testing |
+
+### Backend
+
+| Technology | Purpose |
+|---|---|
+| Python 3.11+ | Backend runtime |
+| FastAPI | Versioned REST API |
+| Pydantic 2 | Request and response validation |
+| SQLAlchemy 2 | ORM and database access |
+| Alembic | Database migrations |
+| PostgreSQL | Docker production database |
+| SQLite | Local development database |
+| PyJWT / bcrypt | Authentication and password security |
+| LangGraph | Consultant chat orchestration |
+| Sentence Transformers / FAISS | Semantic knowledge retrieval |
+| ReportLab / OpenPyXL | PDF and Excel reports |
+| PyPDF / python-docx / openpyxl | Local quotation extraction |
+
+---
+
+## Repository Structure
+
+```text
+CostIntel-AI/
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/          # Versioned FastAPI routes
+│   │   ├── chatbot/         # LangGraph workflow and tools
+│   │   ├── costing/         # Deterministic WBS and cost engine
+│   │   ├── core/            # Auth, database, settings and security
+│   │   ├── llm/             # Gemini, Ollama and rules-only providers
+│   │   ├── models/          # SQLAlchemy models
+│   │   ├── schemas/         # Pydantic contracts
+│   │   └── services/        # Domain and integration services
+│   ├── alembic/             # Database migrations
+│   ├── data/                # Local database, indexes and runtime data
+│   ├── storage/             # Generated private reports
+│   └── tests/               # Backend test suite
+├── frontend/
+│   ├── src/app/             # Next.js pages
+│   ├── src/components/      # Shared UI components
+│   ├── src/lib/api.ts       # Typed API client
+│   └── src/types/           # Frontend data contracts
+├── docs/                    # Product, architecture and design documents
+├── docker-compose.yml
+├── docker-compose.prod.yml
+├── run-local.ps1
+└── stop-local.ps1
+```
+
+---
+
+## Frontend Routes
+
+| Route | Purpose |
+|---|---|
+| `/` | Public landing page |
+| `/login` | Sign in |
+| `/register` | Create organization workspace |
+| `/dashboard` | Organization dashboard |
+| `/projects` | Saved projects and filters |
+| `/projects/new` | Quick estimate creator |
+| `/projects/builder` | Conversational scope builder |
+| `/projects/[id]/scope` | Editable WBS and scope |
+| `/estimates/[id]` | Estimate scenarios and warnings |
+| `/estimates/[id]/breakdown` | Detailed task-level estimate |
+| `/projects/[id]/quotations/upload` | Upload or manually create quotation |
+| `/projects/[id]/quotations/[qid]` | Quotation edit and analysis |
+| `/projects/[id]/risks` | Project risk findings |
+| `/projects/[id]/reports` | PDF/Excel report management |
+| `/companies` | Company discovery |
+| `/companies/[id]` | Company profile |
+| `/companies/compare` | Company comparison |
+| `/benchmarks` | Regional rate and LLM pricing explorer |
+| `/data-sources` | Pricing, dataset and knowledge source explorer |
+| `/chat` | Consultant chat workspace |
+| `/chat/history` | Conversation history |
+| `/settings` | Profile and estimation preferences |
+| `/admin` | Governance and data management |
+| `/admin/knowledge` | Knowledge document ingestion |
+
+The complete route and API contract is documented in [COSTINTEL_API_SUMMARY.md](./COSTINTEL_API_SUMMARY.md).
+
+---
+
+## Local Development
+
+### Windows: recommended local script
+
+Requirements:
+
+- Python 3.11+
+- Node.js and npm
+- A project virtual environment at `.venv`
+
+Create and activate the environment:
 
 ```powershell
-# Start backend (port 8000) and frontend (port 3000) with migrations + seed
-.\run-local.ps1
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r backend\requirements.txt
+```
 
-# Stop both local servers
+Create a local environment file:
+
+```powershell
+Copy-Item .env.example .env
+.\run-local.ps1
+```
+
+The local script:
+
+- Uses SQLite if `DATABASE_URL` is unset
+- Falls back to SQLite if a local PostgreSQL connection is unavailable
+- Runs Alembic migrations
+- Runs seed logic
+- Starts FastAPI on port `8000`
+- Starts Next.js on port `3000`
+
+Open:
+
+- Frontend: http://localhost:3000
+- API docs: http://localhost:8000/docs
+- Health: http://localhost:8000/api/v1/health
+
+Stop:
+
+```powershell
 .\stop-local.ps1
 ```
 
-Manual local startup:
+### Manual local startup
+
+Backend:
+
 ```powershell
-# Backend (uses backend/data/local.db if DATABASE_URL is not set)
 cd backend
 ..\.venv\Scripts\alembic.exe upgrade head
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-# Frontend (in another terminal)
+Frontend:
+
+```powershell
 cd frontend
 $env:NEXT_PUBLIC_API_URL="http://localhost:8000"
+npm install
 npm run dev
 ```
 
-## Quick Start (Docker Compose)
+---
 
-1. Copy environment variables:
-   ```bash
-   cp .env.example .env
-   ```
-2. Start PostgreSQL, FastAPI backend (runs `alembic upgrade head` on boot), and Next.js frontend:
-   ```bash
-   docker compose up --build
-   ```
-3. Access the services:
-   - **Frontend:** http://localhost:3000
-   - **Backend API Docs (Swagger):** http://localhost:8000/docs
-   - **Health Check:** http://localhost:8000/api/v1/health
+## Docker Setup
 
-## Local Development & Tests
+### Development stack
 
-### Backend (`pytest`)
-```bash
+Create the environment file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Start PostgreSQL, backend and frontend:
+
+```powershell
+docker compose up --build
+```
+
+Access:
+
+- Frontend: http://localhost:3000
+- Backend API docs: http://localhost:8000/docs
+- Health: http://localhost:8000/api/v1/health
+
+Stop:
+
+```powershell
+docker compose down
+```
+
+### Production stack
+
+Set strong values in `.env`, including:
+
+- `POSTGRES_PASSWORD`
+- `JWT_SECRET_KEY` with at least 32 characters
+- `CORS_ORIGINS`
+- `NEXT_PUBLIC_API_URL`
+
+Start:
+
+```powershell
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+Check:
+
+```powershell
+docker compose -f docker-compose.prod.yml ps
+curl http://localhost:8000/api/v1/health
+```
+
+The production backend refuses to start with an insecure or short JWT secret.
+
+---
+
+## Testing
+
+### Backend
+
+```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pytest -v
 ```
 
-### Frontend (`npm run build`)
-```bash
+The suite includes authentication, RBAC, organization isolation, costing, quotation, company, pricing, chatbot, RAG and reports coverage.
+
+### Frontend production build
+
+```powershell
 cd frontend
 npm install
 npm run build
 ```
 
-## Production Deployment (Self-Hosted Docker Compose)
+### Playwright smoke tests
 
-No paid cloud hosting is required—deploy on any Linux VM or local server with Docker:
+```powershell
+cd frontend
+npx playwright test
+```
 
-1. Create `.env` from `.env.example` and set strong values for:
-   - `POSTGRES_PASSWORD`
-   - `JWT_SECRET_KEY` (at least 32 random characters; the API refuses to boot in `production` with the default key)
-   - `CORS_ORIGINS` (your frontend origin, e.g. `https://costintel.yourdomain.com`)
-   - `NEXT_PUBLIC_API_URL` (your backend API origin)
-2. Build and start the hardened non-root production containers with healthchecks:
-   ```bash
-   docker compose -f docker-compose.prod.yml up -d --build
-   ```
-3. Verify container health:
-   ```bash
-   docker compose -f docker-compose.prod.yml ps
-   curl http://localhost:8000/api/v1/health
-   ```
+---
 
-## Security & Known Dependency Notes
+## Security
 
-- **Same-Site Cookie Deployment:** Authentication uses `httpOnly`, `SameSite=Lax`, `Secure` (in `production`) cookies paired with a double-submit `X-CSRF-Token` header on cookie-authenticated mutations. In production, deploy the frontend and backend under the same site (same registrable domain/scheme, e.g. `https://app.yourdomain.com` and `https://api.yourdomain.com` or reverse-proxied under `/api`) so `SameSite=Lax` cookies are sent reliably.
-- **Rate Limiter Scope:** `SlidingWindowRateLimiter` (`backend/app/core/rate_limit.py`) is an in-memory sliding-window limiter per process. `backend/Dockerfile.prod` runs `--workers 1` so rate limits apply consistently across all requests without introducing an external Redis service. Scaling to multiple Uvicorn workers later would require a shared store (e.g., Redis).
-- **Known Limitations & Advisories:**
-  - **Image Quotation OCR:** `pytesseract` / `easyocr` are not bundled in the default image; image quotations gracefully report OCR unavailable and offer manual entry.
-  - **`postcss <=8.5.22` (npm audit):** Nested inside `next` (`15.5.29`); remediating it requires a breaking major upgrade to `next@16.x`.
-  - **`orjson 3.13.0` (pip-audit):** Transitive dependency with `PYSEC-2026-4403`–`4406` currently having no upstream patched release listed.
-  - **`pillow>=13.0.0` & `filelock>=4.3.0`:** Require Python 3.11+ (`python:3.11-slim` in Docker installs the patched versions; local Python 3.10 `.venv` stays on `pillow 12.3.0` / `filelock 4.1.0`).
+- JWT authentication
+- HTTP-only auth cookies
+- Double-submit CSRF token for cookie-authenticated mutations
+- Password hashing
+- Role-based route guards
+- Organization-scoped database access
+- Private upload and report storage
+- File extension and magic-byte validation
+- DOCX/XLSX zip-bomb and archive-entry limits
+- Path-traversal protection
+- Login, registration, upload and chat rate limiting
+- Security response headers
+- Audit logging for sensitive actions
+- Production secret enforcement
+- Non-root production backend container
+- CORS allow-list configuration
 
+When frontend and API are deployed on different registrable domains, configure cookies/CORS and the frontend API origin carefully. A reverse-proxy or same-site deployment is recommended.
 
-## Vendor Quotation Kit & Quote-to-Rates Pipeline
-- **Standardized RFQ Kit**: [docs/VENDOR_QUOTATION_KIT.md](docs/VENDOR_QUOTATION_KIT.md) provides a 13-role standard brief (*AI Customer Support Automation Platform*), English + Hinglish vendor outreach templates, a quote response checklist, and explicit benchmarking consent text.
-- **CSV Template**: `backend/data/templates/vendor_quote_rates.csv` (`agency_rates`-compatible schema with `quote_reference` and `consent_flag`).
-- **Staging & 3-Vendor Aggregation Rule**:
-  1. Consented vendor quotes (`consent_flag=true`) are staged into `vendor_quote_rate_staging` with SHA-256 `vendor_fingerprint` (raw vendor names are never exposed in benchmarks).
-  2. Admins review and approve/reject staged rows in **Admin (`/admin`)** (`POST /api/v1/admin/vendor-quote-staging/review`).
-  3. A `(role_code, region, city, rate_type, currency)` bucket is published to `regional_rates` (using median, min, max, and sample count) **only when >= 3 distinct vendors** are approved; `< 3` vendors returns `insufficient_data` and retains `DEMO` placeholders.
-- **Automated Data Refresh**: `backend/scripts/refresh_market_data.py` (and Admin `/admin` refresh controls) updates ECB exchange rates and Azure/AWS cloud pricing.
+---
+
+## Demo and Source Data
+
+The application may seed demo or placeholder records when no production data exists.
+
+Demo data is explicitly marked in:
+
+- Estimates
+- Regional rates
+- Company records
+- Knowledge documents
+- Reports
+- Dashboard summaries
+- Data-source views
+
+The 3-vendor vendor-rate pipeline can publish a regional rate bucket only after enough approved, consented vendor samples exist. Without enough evidence, demo placeholders remain in use.
+
+See [docs/DATA_SOURCES.md](./docs/DATA_SOURCES.md) and [docs/VENDOR_QUOTATION_KIT.md](./docs/VENDOR_QUOTATION_KIT.md).
+
+---
+
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [Project requirements](./docs/prd.md) | Product goals and user journeys |
+| [Detailed specification](./docs/PROJECT_SPEC.md) | Domain and acceptance requirements |
+| [Architecture](./docs/architecture.md) | System and request architecture |
+| [Implementation plan](./docs/IMPLEMENTATION_PLAN.md) | Delivery phases |
+| [Design system](./docs/design.md) | Product visual direction |
+| [Engineering rules](./docs/Rules.md) | Implementation and AI guardrails |
+| [API summary](./COSTINTEL_API_SUMMARY.md) | Frontend-rebuild API reference |
+| [Data sources](./docs/DATA_SOURCES.md) | Source and provenance information |
+| [Security](./docs/SECURITY.md) | Security model and deployment guidance |
+| [Vendor quotation kit](./docs/VENDOR_QUOTATION_KIT.md) | Standardized quotation collection kit |
+
+---
+
+## Current Limitations
+
+- Image OCR is unavailable unless OCR dependencies are installed; the backend reports `OCR unavailable` and supports manual entry.
+- No refresh-token or silent session-refresh flow is implemented.
+- ML training/prediction is intentionally not implemented until validated historical project datasets exist.
+- Report creation is synchronous; no background report-status endpoint exists.
+- Knowledge ingestion is synchronous; no ingestion polling endpoint exists.
+- The in-memory rate limiter is per process. Production currently uses one backend worker; Redis would be required for consistent limits across multiple workers.
+- Dark mode is enabled in Tailwind configuration but the complete dark token set is not implemented.
+- Next.js route-level middleware and shared authenticated layout are not implemented.
+- The frontend does not expose every backend admin CRUD action yet.
+
+---
+
+## License
+
+See [LICENSE](./LICENSE).
