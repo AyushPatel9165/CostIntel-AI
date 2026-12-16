@@ -75,24 +75,39 @@ class EstimateResponse(BaseModel):
                     return True
             return False
 
+        has_sourced_cloud = "_cloud_pricing_sourced" in self.config_snapshot
         return {
             "labour": labour,
-            "infra": "DEMO" if _is_demo("infra_setup_base_amount") else "sourced",
+            "infra": (
+                "partially sourced"
+                if has_sourced_cloud and _is_demo("infra_setup_base_amount")
+                else ("DEMO" if _is_demo("infra_setup_base_amount") else "sourced")
+            ),
             "licenses": (
                 "DEMO"
                 if _is_demo("software_licenses_base_amount", "third_party_per_integration_amount")
                 else "sourced"
             ),
             "monthly": (
-                "DEMO"
-                if _is_demo(
-                    "monthly_cloud_base_amount",
+                "partially sourced"
+                if has_sourced_cloud
+                and _is_demo(
                     "monthly_apis_base_amount",
                     "monthly_subscriptions_base_amount",
                     "monthly_monitoring_base_amount",
                     "monthly_support_base_amount",
                 )
-                else "sourced"
+                else (
+                    "DEMO"
+                    if _is_demo(
+                        "monthly_cloud_base_amount",
+                        "monthly_apis_base_amount",
+                        "monthly_subscriptions_base_amount",
+                        "monthly_monitoring_base_amount",
+                        "monthly_support_base_amount",
+                    )
+                    else "sourced"
+                )
             ),
             "ratios": "assumption",
             "tax_gst": "sourced" if (self.region or "").strip().lower() == "india" else "assumption",

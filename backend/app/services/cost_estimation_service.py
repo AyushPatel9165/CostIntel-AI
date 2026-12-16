@@ -28,6 +28,7 @@ from app.models.costing import (
     RateType,
     RegionalRate,
 )
+from app.models.pricing_data import CloudPricing, ExchangeRate
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
 from app.services.audit import record_audit_log
@@ -161,6 +162,104 @@ def load_rates_for_market(
     return merged
 
 
+def _resolve_fx_rate(db: Session, from_curr: str, to_curr: str) -> Optional[Decimal]:
+    f_c = from_curr.upper()
+    t_c = to_curr.upper()
+    if f_c == t_c:
+        return Decimal("1.0")
+    direct = db.scalar(
+        select(ExchangeRate)
+        .where(ExchangeRate.base_currency == f_c, ExchangeRate.target_currency == t_c)
+        .order_by(ExchangeRate.rate_timestamp.desc())
+        .limit(1)
+    )
+    if direct is not None:
+        return Decimal(str(direct.rate))
+    # Cross-rate via EUR (e.g. ECB publishes EUR -> USD and EUR -> INR)
+    eur_from = db.scalar(
+        select(ExchangeRate)
+        .where(ExchangeRate.base_currency == "EUR", ExchangeRate.target_currency == f_c)
+        .order_by(ExchangeRate.rate_timestamp.desc())
+        .limit(1)
+    )
+    eur_to = db.scalar(
+        select(ExchangeRate)
+        .where(ExchangeRate.base_currency == "EUR", ExchangeRate.target_currency == t_c)
+        .order_by(ExchangeRate.rate_timestamp.desc())
+        .limit(1)
+    )
+    if eur_from is not None and eur_to is not None and Decimal(str(eur_from.rate)) > 0:
+        return Decimal(str(eur_to.rate)) / Decimal(str(eur_from.rate))
+    return None
+
+
+def load_cloud_baseline_for_market(
+    db: Session, *, region: str, currency: str
+) -> tuple[Optional[Decimal], Optional[str]]:
+    """Compute monthly cloud baseline from verified CloudPricing rows if available for region+currency."""
+    ref_date = date.today()
+    rows = db.scalars(
+        select(CloudPricing)
+        .where(
+            CloudPricing.region == region,
+            CloudPricing.is_demo.is_(False),
+            CloudPricing.effective_date <= ref_date,
+            or_(CloudPricing.expires_at.is_(None), CloudPricing.expires_at >= ref_date),
+        )
+        .order_by(CloudPricing.effective_date.desc(), CloudPricing.created_at.desc())
+    ).all()
+    if not rows:
+        return None, None
+
+    # Pick 1 representative compute VM, 1 managed DB, 1 storage (x100 GB), 1 bandwidth (x100 GB)
+    compute_hr = None
+    db_hr = None
+    storage_gb = None
+    bw_gb = None
+    sources = set()
+
+    for r in rows:
+        name_l = r.service_name.lower()
+        unit_l = r.unit.lower()
+        price = Decimal(str(r.price_per_unit))
+        fx = _resolve_fx_rate(db, r.currency, currency)
+        if fx is None:
+            continue
+        conv_price = price * fx
+        if compute_hr is None and ("virtual machines" in name_l or "ec2" in name_l) and "hour" in unit_l:
+            compute_hr = conv_price
+            sources.add(f"{r.provider} ({r.source_name}, {r.collection_date})")
+        elif db_hr is None and ("postgresql" in name_l or "rds" in name_l) and ("hour" in unit_l or "hrs" in unit_l):
+            db_hr = conv_price
+            sources.add(f"{r.provider} ({r.source_name}, {r.collection_date})")
+        elif storage_gb is None and ("storage" in name_l or "s3" in name_l) and "gb" in unit_l:
+            storage_gb = conv_price
+            sources.add(f"{r.provider} ({r.source_name}, {r.collection_date})")
+        elif bw_gb is None and ("bandwidth" in name_l or "data transfer" in name_l) and "gb" in unit_l:
+            bw_gb = conv_price
+            sources.add(f"{r.provider} ({r.source_name}, {r.collection_date})")
+
+    if compute_hr is None and db_hr is None and storage_gb is None:
+        return None, None
+
+    monthly_usd_or_curr = Decimal("0.00")
+    if compute_hr is not None:
+        monthly_usd_or_curr += compute_hr * Decimal("730")
+    if db_hr is not None:
+        monthly_usd_or_curr += db_hr * Decimal("730")
+    if storage_gb is not None:
+        monthly_usd_or_curr += storage_gb * Decimal("100")
+    if bw_gb is not None:
+        monthly_usd_or_curr += bw_gb * Decimal("100")
+
+    monthly_rounded = monthly_usd_or_curr.quantize(Decimal("0.01"))
+    note = (
+        f"Monthly cloud baseline ({monthly_rounded} {currency.upper()}/mo) sourced from cloud_pricing "
+        f"[730h compute/DB + 100GB storage/bandwidth]: {'; '.join(sorted(sources))}."
+    )
+    return monthly_rounded, note
+
+
 def _serialize_output(output: CostEngineOutput) -> Dict[str, Any]:
     scenarios_json: Dict[str, Any] = {}
     for key, sc in output.scenarios.items():
@@ -207,6 +306,9 @@ def create_and_persist_estimate(
         rate_type=rate_type,
         currency=currency,
     )
+    sourced_monthly_cloud, cloud_note = load_cloud_baseline_for_market(
+        db, region=region, currency=currency
+    )
 
     engine_input = CostEngineInput(
         category=category,
@@ -221,6 +323,8 @@ def create_and_persist_estimate(
         integrations=integrations,
         explicit_tasks=explicit_tasks,
         strict_rates=strict_rates,
+        sourced_monthly_cloud=sourced_monthly_cloud,
+        cloud_sourcing_note=cloud_note,
     )
     output = calculate_project_estimate(
         engine_input=engine_input,

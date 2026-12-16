@@ -65,6 +65,8 @@ class CostEngineInput:
     integrations: List[str] = field(default_factory=list)
     explicit_tasks: Optional[List[TaskInput]] = None
     strict_rates: bool = False
+    sourced_monthly_cloud: Optional[Decimal] = None
+    cloud_sourcing_note: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -221,9 +223,14 @@ def calculate_project_estimate(
         if labour_demo
         else ("unavailable" if resolved_roles_count == 0 else "sourced")
     )
+    has_sourced_cloud = engine_input.sourced_monthly_cloud is not None
     component_sourcing: Dict[str, str] = {
         "labour": labour_sourcing,
-        "infra": "DEMO" if _is_demo_cfg(config_map, "infra_setup_base_amount") else "sourced",
+        "infra": (
+            "partially sourced"
+            if has_sourced_cloud and _is_demo_cfg(config_map, "infra_setup_base_amount")
+            else ("DEMO" if _is_demo_cfg(config_map, "infra_setup_base_amount") else "sourced")
+        ),
         "licenses": (
             "DEMO"
             if _is_demo_cfg(
@@ -234,16 +241,27 @@ def calculate_project_estimate(
             else "sourced"
         ),
         "monthly": (
-            "DEMO"
-            if _is_demo_cfg(
+            "partially sourced"
+            if has_sourced_cloud
+            and _is_demo_cfg(
                 config_map,
-                "monthly_cloud_base_amount",
                 "monthly_apis_base_amount",
                 "monthly_subscriptions_base_amount",
                 "monthly_monitoring_base_amount",
                 "monthly_support_base_amount",
             )
-            else "sourced"
+            else (
+                "DEMO"
+                if _is_demo_cfg(
+                    config_map,
+                    "monthly_cloud_base_amount",
+                    "monthly_apis_base_amount",
+                    "monthly_subscriptions_base_amount",
+                    "monthly_monitoring_base_amount",
+                    "monthly_support_base_amount",
+                )
+                else "sourced"
+            )
         ),
         "ratios": "assumption",
         "tax_gst": "sourced" if engine_input.region.strip().lower() == "india" else "assumption",
@@ -426,7 +444,10 @@ def calculate_project_estimate(
         applicable_taxes = _q2(taxable_base * tax_rate)
         total_project_cost = _q2(taxable_base + applicable_taxes)
 
-        monthly_cloud = _q2(base_monthly_cloud * currency_scale * infra_tier_factor)
+        if engine_input.sourced_monthly_cloud is not None:
+            monthly_cloud = _q2(engine_input.sourced_monthly_cloud * infra_tier_factor)
+        else:
+            monthly_cloud = _q2(base_monthly_cloud * currency_scale * infra_tier_factor)
         monthly_apis = _q2(base_monthly_apis * currency_scale * infra_tier_factor)
         monthly_subscriptions = _q2(base_monthly_subs * currency_scale * infra_tier_factor)
         monthly_monitoring = _q2(base_monthly_monitoring * currency_scale * infra_tier_factor)
@@ -490,6 +511,8 @@ def calculate_project_estimate(
         ]
         if rate_type_notice:
             scenario_assumptions.append(rate_type_notice)
+        if engine_input.cloud_sourcing_note:
+            scenario_assumptions.append(engine_input.cloud_sourcing_note)
 
         scenarios[name] = ScenarioBreakdown(
             scenario=name,
@@ -528,6 +551,12 @@ def calculate_project_estimate(
         }
         for k, v in sorted(config_map.items())
     }
+    if has_sourced_cloud:
+        config_snapshot["_cloud_pricing_sourced"] = {
+            "value": str(engine_input.sourced_monthly_cloud),
+            "unit": f"{engine_input.currency.upper()}/month",
+            "justification": engine_input.cloud_sourcing_note or "Sourced from cloud_pricing table",
+        }
 
     return CostEngineOutput(
         engine_version="deterministic-v1.0",

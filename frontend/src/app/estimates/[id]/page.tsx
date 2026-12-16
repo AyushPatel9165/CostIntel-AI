@@ -189,7 +189,9 @@ export default function EstimateResultsPage() {
                       ? "rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800"
                       : status === "assumption"
                         ? "rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-medium text-slate-800"
-                        : "rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800"
+                        : status === "partially sourced"
+                          ? "rounded border border-sky-300 bg-sky-50 px-2 py-0.5 font-medium text-sky-900"
+                          : "rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800"
                 }
               >
                 {comp}: {status}
