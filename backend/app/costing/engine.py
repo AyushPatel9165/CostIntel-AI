@@ -142,7 +142,7 @@ class CostEngineOutput:
 def _is_demo_cfg(config_map: Dict[str, ConfigItem], *keys: str) -> bool:
     for k in keys:
         item = config_map.get(k)
-        if item is not None and "demo" in (item.justification or "").lower():
+        if item is None or "demo" in (item.justification or "").lower():
             return True
     return False
 
