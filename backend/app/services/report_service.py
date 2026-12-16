@@ -446,7 +446,7 @@ def render_excel_report(bundle: ReportBundle, output_path: Path) -> None:
     for rb in bundle.regional_benchmarks:
         ws_bench.append(["Regional Rate", f"{rb.region} ({rb.city or 'All'})", rb.rate_type.value, rb.currency, float(rb.hourly_rate), rb.is_demo])
     for comp, verif in bundle.companies:
-        ws_bench.append(["Company", comp.name, f"{comp.country} / {comp.city or 'N/A'}", comp.category, verif.verification_status if verif else "unverified", comp.is_demo])
+        ws_bench.append(["Company", comp.name, f"{comp.country} / {comp.city or 'N/A'}", comp.company_category, verif.verification_status if verif else "unverified", comp.is_demo])
 
     # Sheet 5: Quotations & Risks
     ws_q = wb.create_sheet("Quotations & Risks")
