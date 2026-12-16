@@ -13,9 +13,10 @@ export default defineConfig({
   webServer: process.env.PW_NO_WEBSERVER
     ? undefined
     : {
-        command: `npm run dev -- --hostname 127.0.0.1 --port ${port}`,
+        command: `npm run build && npm run start -- --hostname 127.0.0.1 --port ${port}`,
         url: baseURL,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 120_000,
+        env: { PLAYWRIGHT_TEST: "1" },
       },
 });

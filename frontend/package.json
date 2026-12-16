@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:e2e:smoke": "playwright test e2e/workflows.smoke.spec.ts"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.0",

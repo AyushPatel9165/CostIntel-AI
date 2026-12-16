@@ -239,5 +239,6 @@ backend/data/private_uploads/
 backend/data/uploads/
 
 # Playwright
+frontend/.next-playwright/
 frontend/test-results/
 frontend/playwright-report/
