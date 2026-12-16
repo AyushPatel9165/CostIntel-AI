@@ -131,6 +131,16 @@ class CostEngineOutput:
     warnings: List[str]
     scenarios: Dict[str, ScenarioBreakdown]
     config_snapshot: Dict[str, Dict[str, Any]]
+    component_sourcing: Dict[str, str] = field(default_factory=dict)
+    rate_type_notice: Optional[str] = None
+
+
+def _is_demo_cfg(config_map: Dict[str, ConfigItem], *keys: str) -> bool:
+    for k in keys:
+        item = config_map.get(k)
+        if item is not None and "demo" in (item.justification or "").lower():
+            return True
+    return False
 
 
 def _cfg(config_map: Dict[str, ConfigItem], key: str, default: str) -> Decimal:
@@ -177,7 +187,7 @@ def calculate_project_estimate(
         ]
 
     missing_roles: List[str] = []
-    uses_demo = False
+    labour_demo = False
     resolved_roles_count = 0
     unique_roles = {t.role_code for t in raw_tasks}
     fallback_warnings: List[str] = []
@@ -191,7 +201,7 @@ def calculate_project_estimate(
             resolved_roles_count += 1
             verification_statuses.add(rate.verification_status)
             if rate.is_demo:
-                uses_demo = True
+                labour_demo = True
             if rate.fallback_used:
                 fallback_warnings.append(rate.fallback_used)
 
@@ -204,11 +214,67 @@ def calculate_project_estimate(
         else Decimal("0.00")
     )
 
+    labour_sourcing = (
+        "DEMO"
+        if labour_demo
+        else ("unavailable" if resolved_roles_count == 0 else "sourced")
+    )
+    component_sourcing: Dict[str, str] = {
+        "labour": labour_sourcing,
+        "infra": "DEMO" if _is_demo_cfg(config_map, "infra_setup_base_amount") else "sourced",
+        "licenses": (
+            "DEMO"
+            if _is_demo_cfg(
+                config_map,
+                "software_licenses_base_amount",
+                "third_party_per_integration_amount",
+            )
+            else "sourced"
+        ),
+        "monthly": (
+            "DEMO"
+            if _is_demo_cfg(
+                config_map,
+                "monthly_cloud_base_amount",
+                "monthly_apis_base_amount",
+                "monthly_subscriptions_base_amount",
+                "monthly_monitoring_base_amount",
+                "monthly_support_base_amount",
+            )
+            else "sourced"
+        ),
+        "ratios": (
+            "DEMO"
+            if _is_demo_cfg(
+                config_map,
+                "qa_ratio",
+                "pm_ratio",
+                "deployment_ratio",
+                "annual_maintenance_ratio",
+                "contingency_min",
+                "contingency_expected",
+                "contingency_premium",
+                "tax_rate_india_gst",
+                "tax_rate_default",
+            )
+            else "sourced"
+        ),
+    }
+    demo_components = [k for k, v in component_sourcing.items() if v == "DEMO"]
+    uses_demo = len(demo_components) > 0
+
+    rate_type_notice = (
+        "Employee cost (annual salary converted via documented benefits, overhead, and utilization) — agency billing rate nahi."
+        if engine_input.rate_type.lower() == "employee"
+        else None
+    )
+
     warnings: List[str] = []
     if uses_demo:
         warnings.append(
-            "DEMO - UNVERIFIED rates were used. Cost figures are placeholder estimates for "
-            "development/testing only and do not represent verified market benchmarks."
+            f"DEMO - UNVERIFIED components used ({', '.join(demo_components)}). "
+            "Cost figures for DEMO components are placeholder estimates for development/testing only "
+            "and do not represent verified market benchmarks."
         )
     warnings.extend(fallback_warnings)
     if missing_roles:
@@ -220,7 +286,7 @@ def calculate_project_estimate(
 
     if (
         missing_roles
-        or uses_demo
+        or labour_demo
         or coverage_pct < Decimal("70.00")
         or "estimated" in verification_statuses
     ):
@@ -428,6 +494,8 @@ def calculate_project_estimate(
                 f"critical_path={critical_path_weeks}w [{critical_path_hours}h / {productive_hrs_per_week}h/wk]) = {timeline_weeks}w."
             )
         ]
+        if rate_type_notice:
+            scenario_assumptions.append(rate_type_notice)
 
         scenarios[name] = ScenarioBreakdown(
             scenario=name,
@@ -480,4 +548,6 @@ def calculate_project_estimate(
         warnings=warnings,
         scenarios=scenarios,
         config_snapshot=config_snapshot,
+        component_sourcing=component_sourcing,
+        rate_type_notice=rate_type_notice,
     )

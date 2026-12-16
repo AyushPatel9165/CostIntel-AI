@@ -71,6 +71,8 @@ export interface CostEstimate {
     premium: ScenarioBreakdown;
   };
   config_snapshot: Record<string, ConfigSnapshotEntry>;
+  component_sourcing?: Record<string, string>;
+  rate_type_notice?: string | null;
   created_at: string;
 }
 

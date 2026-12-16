@@ -92,13 +92,22 @@ export default function DetailedCostBreakdownPage() {
           </div>
         </div>
 
-        {estimate.uses_demo_rates && (
+        {(estimate.uses_demo_rates ||
+          Object.values(estimate.component_sourcing || {}).some((v) => v === "DEMO")) && (
           <div className="flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              <strong>DEMO Rates Warning:</strong> Placeholder demo rates were used in one or more
-              lines below.
+              <strong>DEMO Rates Warning:</strong> One or more estimate components use placeholder
+              DEMO rates/configs.
             </span>
+          </div>
+        )}
+
+        {(estimate.rate_type === "employee" || estimate.rate_type_notice) && (
+          <div className="rounded-md border border-slate-300 bg-slate-100 px-4 py-2.5 text-xs text-slate-800">
+            <strong>Rate Type Notice:</strong>{" "}
+            {estimate.rate_type_notice ||
+              "Employee cost (annual salary converted via documented benefits, overhead, and utilization) — agency billing rate nahi."}
           </div>
         )}
 

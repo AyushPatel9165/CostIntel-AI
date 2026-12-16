@@ -120,7 +120,9 @@ export default function EstimateResultsPage() {
           </div>
         </div>
 
-        {(estimate.uses_demo_rates || estimate.warnings.length > 0) && (
+        {(estimate.uses_demo_rates ||
+          Object.values(estimate.component_sourcing || {}).some((v) => v === "DEMO") ||
+          estimate.warnings.length > 0) && (
           <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
@@ -135,6 +137,37 @@ export default function EstimateResultsPage() {
                 </ul>
               </div>
             </div>
+          </div>
+        )}
+
+        {(estimate.rate_type === "employee" || estimate.rate_type_notice) && (
+          <div className="flex items-start gap-2.5 rounded-md border border-slate-300 bg-slate-100 p-3.5 text-xs text-slate-800">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
+            <span>
+              <strong>Rate Type Notice:</strong>{" "}
+              {estimate.rate_type_notice ||
+                "Employee cost (annual salary converted via documented benefits, overhead, and utilization) — agency billing rate nahi."}
+            </span>
+          </div>
+        )}
+
+        {estimate.component_sourcing && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-3 text-xs">
+            <span className="font-medium text-slate-700">Component Sourcing:</span>
+            {Object.entries(estimate.component_sourcing).map(([comp, status]) => (
+              <span
+                key={comp}
+                className={
+                  status === "DEMO"
+                    ? "rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-900"
+                    : status === "unavailable"
+                      ? "rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800"
+                      : "rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800"
+                }
+              >
+                {comp}: {status}
+              </span>
+            ))}
           </div>
         )}
 

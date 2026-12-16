@@ -252,7 +252,9 @@ def test_fallback_warning_and_confidence_logic(
     assert est_res.status_code == 201
     est = est_res.json()
     assert est["confidence_level"] == "high"
-    assert est["uses_demo_rates"] is False
+    assert est["component_sourcing"]["labour"] == "sourced"
+    assert est["component_sourcing"]["infra"] == "DEMO"
+    assert est["uses_demo_rates"] is True
     assert est["scenarios"]["expected"]["development_cost"] == 150000.0
     assert any("Fallback rate used for backend_dev" in w for w in est["warnings"])
 
@@ -306,3 +308,84 @@ def test_admin_only_access_and_import_org_isolation(
         client.post(f"/api/v1/admin/imports/{batch_id}/rollback", headers=headers_b).status_code
         == 404
     )
+
+
+def test_rate_priority_sourced_over_demo_and_country_level_regression(
+    db_session: Session,
+) -> None:
+    from app.services.cost_estimation_service import load_rates_for_market
+
+    ensure_phase2_seed_data(db_session)
+    role = db_session.scalar(select(DeveloperRole).where(DeveloperRole.code == "backend_dev"))
+    assert role is not None
+
+    sourced_src = PricingSource(
+        name="Sourced Country Benchmark",
+        source_type="public_benchmark",
+        source_url="https://example.com/so-2026",
+        region="India",
+        currency="INR",
+        collection_date=date.today(),
+        verification_status="third_party",
+        is_demo=False,
+    )
+    db_session.add(sourced_src)
+    db_session.flush()
+
+    # Older effective_date than today's DEMO seed, but is_demo=False and country-level (city=None)
+    db_session.add(
+        RegionalRate(
+            role_id=role.id,
+            source_id=sourced_src.id,
+            region="India",
+            city=None,
+            rate_type=RateType.EMPLOYEE,
+            currency="INR",
+            unit="annual",
+            hourly_rate=Decimal("1250.00"),
+            annual_salary=Decimal("2000000.00"),
+            collection_date=date.today(),
+            effective_date=date.today() - timedelta(days=30),
+            verification_status="third_party",
+            is_demo=False,
+        )
+    )
+    db_session.commit()
+
+    # Country-level query (city=None) must use sourced region_wide rate, NOT DEMO "Other"
+    rates_country = load_rates_for_market(
+        db_session, region="India", city=None, rate_type="employee", currency="INR"
+    )
+    assert rates_country["backend_dev"].is_demo is False
+    assert rates_country["backend_dev"].hourly_rate == Decimal("1250.00")
+
+
+def test_component_sourcing_and_employee_rate_notice(
+    client: TestClient, db_session: Session
+) -> None:
+    ensure_phase2_seed_data(db_session)
+    owner = _register_owner(client, "comp_src@orga.in", "Comp Source Org")
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+
+    est = client.post(
+        "/api/v1/estimates",
+        headers=headers,
+        json={
+            "project_name": "Employee Cost Notice Test",
+            "category": "API and Backend Development",
+            "region": "India",
+            "rate_type": "employee",
+            "currency": "INR",
+            "explicit_tasks": [
+                {"title": "Core API", "role_code": "backend_dev", "estimated_hours": 50}
+            ],
+        },
+    )
+    assert est.status_code == 201
+    body = est.json()
+    assert body["rate_type_notice"]
+    assert "agency billing rate nahi" in body["rate_type_notice"]
+    assert body["component_sourcing"]["infra"] == "DEMO"
+    assert body["component_sourcing"]["licenses"] == "DEMO"
+    assert body["component_sourcing"]["monthly"] == "DEMO"
+    assert body["uses_demo_rates"] is True

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class ExplicitTaskRequest(BaseModel):
@@ -59,3 +59,64 @@ class EstimateResponse(BaseModel):
     scenarios: Dict[str, Any]
     config_snapshot: Dict[str, Any]
     created_at: datetime
+
+    @computed_field
+    @property
+    def component_sourcing(self) -> Dict[str, str]:
+        wbs = (self.scenarios.get("expected") or {}).get("wbs_tasks") or []
+        any_labour_demo = any(bool(t.get("is_demo")) for t in wbs)
+        all_missing = len(wbs) > 0 and all(bool(t.get("rate_missing")) for t in wbs)
+        labour = "DEMO" if any_labour_demo else ("unavailable" if all_missing else "sourced")
+
+        def _is_demo(*keys: str) -> bool:
+            for k in keys:
+                just = str((self.config_snapshot.get(k) or {}).get("justification", "")).lower()
+                if "demo" in just:
+                    return True
+            return False
+
+        return {
+            "labour": labour,
+            "infra": "DEMO" if _is_demo("infra_setup_base_amount") else "sourced",
+            "licenses": (
+                "DEMO"
+                if _is_demo("software_licenses_base_amount", "third_party_per_integration_amount")
+                else "sourced"
+            ),
+            "monthly": (
+                "DEMO"
+                if _is_demo(
+                    "monthly_cloud_base_amount",
+                    "monthly_apis_base_amount",
+                    "monthly_subscriptions_base_amount",
+                    "monthly_monitoring_base_amount",
+                    "monthly_support_base_amount",
+                )
+                else "sourced"
+            ),
+            "ratios": (
+                "DEMO"
+                if _is_demo(
+                    "qa_ratio",
+                    "pm_ratio",
+                    "deployment_ratio",
+                    "annual_maintenance_ratio",
+                    "contingency_min",
+                    "contingency_expected",
+                    "contingency_premium",
+                    "tax_rate_india_gst",
+                    "tax_rate_default",
+                )
+                else "sourced"
+            ),
+        }
+
+    @computed_field
+    @property
+    def rate_type_notice(self) -> Optional[str]:
+        if (self.rate_type or "").lower() == "employee":
+            return (
+                "Employee cost (annual salary converted via documented benefits, overhead, "
+                "and utilization) — agency billing rate nahi."
+            )
+        return None

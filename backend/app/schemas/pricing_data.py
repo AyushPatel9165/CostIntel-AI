@@ -35,7 +35,7 @@ INDIA_CITIES = {
     "Other",
     "Other cities",
 }
-VERIFICATION_STATUSES = {"verified", "self_reported", "third_party", "estimated"}
+VERIFICATION_STATUSES = {"verified", "self_reported", "third_party", "estimated", "unverified"}
 
 
 def normalize_region(value: str) -> str:

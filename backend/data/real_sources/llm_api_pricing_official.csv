@@ -1,8 +1,8 @@
 provider,model_name,input_price_per_1m_tokens,output_price_per_1m_tokens,currency,source_name,source_url,collection_date,effective_date,expires_at,verification_status,license,is_demo
-Google,gemini-2.5-flash,0.30,2.50,USD,Google Gemini API Pricing,https://ai.google.dev/gemini-api/docs/pricing,2026-12-16,2026-12-16,,verified,Google APIs Terms of Service,false
-Google,gemini-2.5-pro,1.25,10.00,USD,Google Gemini API Pricing,https://ai.google.dev/gemini-api/docs/pricing,2026-12-16,2026-12-16,,verified,Google APIs Terms of Service,false
+Google,gemini-2.5-flash,0.30,2.50,USD,Google Gemini API Pricing,https://ai.google.dev/gemini-api/docs/pricing,2026-12-16,2026-12-16,,unverified,Google APIs Terms of Service,false
+Google,gemini-2.5-pro,1.25,10.00,USD,Google Gemini API Pricing,https://ai.google.dev/gemini-api/docs/pricing,2026-12-16,2026-12-16,,unverified,Google APIs Terms of Service,false
 Anthropic,claude-opus-5-5,4.00,20.00,USD,Anthropic Claude API Pricing,https://www.anthropic.com/pricing,2026-12-16,2026-12-16,,verified,Anthropic Commercial Terms of Service,false
 Anthropic,claude-sonnet-5-5,2.00,10.00,USD,Anthropic Claude API Pricing,https://www.anthropic.com/pricing,2026-12-16,2026-12-16,,verified,Anthropic Commercial Terms of Service,false
 Anthropic,claude-haiku-5-5,0.10,0.50,USD,Anthropic Claude API Pricing,https://www.anthropic.com/pricing,2026-12-16,2026-12-16,,verified,Anthropic Commercial Terms of Service,false
-OpenAI,gpt-4o-mini,0.15,0.60,USD,OpenAI API Pricing,https://openai.com/api/pricing/,2026-12-16,2026-12-16,,verified,OpenAI Terms of Use,false
-OpenAI,o3-mini,1.10,4.40,USD,OpenAI API Pricing,https://openai.com/api/pricing/,2026-12-16,2026-12-16,,verified,OpenAI Terms of Use,false
+OpenAI,gpt-4o-mini,0.15,0.60,USD,OpenAI API Pricing,https://openai.com/api/pricing/,2026-12-16,2026-12-16,,unverified,OpenAI Terms of Use,false
+OpenAI,o3-mini,1.10,4.40,USD,OpenAI API Pricing,https://openai.com/api/pricing/,2026-12-16,2026-12-16,,unverified,OpenAI Terms of Use,false
