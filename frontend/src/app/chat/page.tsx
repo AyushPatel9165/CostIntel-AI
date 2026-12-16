@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
@@ -39,18 +38,21 @@ const SUGGESTED_PROMPTS = [
 ];
 
 export default function ChatbotWorkspacePage() {
-  const router = useRouter();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [llmConsent, setLlmConsent] = useState(false);
   const [input, setInput] = useState("");
   const [streamingText, setStreamingText] = useState("");
   const [sending, setSending] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(true);
+  const [lastFailedText, setLastFailedText] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   async function refreshList(selectId?: string) {
@@ -60,53 +62,78 @@ export default function ChatbotWorkspacePage() {
       setActiveId(selectId);
       const detail = await fetchConversationDetail(selectId);
       setMessages(detail.messages);
-      if (detail.project_id) setSelectedProjectId(detail.project_id);
+      setSelectedProjectId(detail.project_id || "");
+      setActiveProjectId(detail.project_id);
       setLlmConsent(detail.llm_consent_given);
     }
   }
 
   useEffect(() => {
-    Promise.all([fetchConversations(), fetchProjects()])
-      .then(([convs, projs]) => {
+    async function loadWorkspace() {
+      try {
+        const [convs, projs] = await Promise.all([fetchConversations(), fetchProjects()]);
         setConversations(convs);
         setProjects(projs);
-        if (projs.length > 0) setSelectedProjectId(projs[0].id);
-        if (convs.length > 0) {
-          setActiveId(convs[0].id);
-          fetchConversationDetail(convs[0].id).then((d) => {
-            setMessages(d.messages);
-            if (d.project_id) setSelectedProjectId(d.project_id);
-          });
+        const requestedId = typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("conversationId")
+          : null;
+        const selectedConversation = convs.find((conversation) => conversation.id === requestedId) || convs[0];
+        if (selectedConversation) {
+          setActiveId(selectedConversation.id);
+          const detail = await fetchConversationDetail(selectedConversation.id);
+          setMessages(detail.messages);
+          setSelectedProjectId(detail.project_id || "");
+          setActiveProjectId(detail.project_id);
+          setLlmConsent(detail.llm_consent_given);
+        } else if (projs.length > 0) {
+          setSelectedProjectId(projs[0].id);
         }
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load chat"));
-  }, [router]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load chat");
+      } finally {
+        setLoadingWorkspace(false);
+      }
+    }
+    void loadWorkspace();
+  }, []);
 
   async function handleNewChat() {
     setError(null);
-    const created = await createConversation({
-      project_id: selectedProjectId || null,
-      llm_consent_given: llmConsent,
-    });
-    await refreshList(created.id);
-    setSidebarOpen(false);
+    try {
+      const created = await createConversation({
+        project_id: selectedProjectId || null,
+        llm_consent_given: llmConsent,
+      });
+      await refreshList(created.id);
+      setSidebarOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create conversation");
+    }
   }
 
   async function handleSelectConversation(id: string) {
-    setActiveId(id);
-    const detail = await fetchConversationDetail(id);
-    setMessages(detail.messages);
-    if (detail.project_id) setSelectedProjectId(detail.project_id);
-    setLlmConsent(detail.llm_consent_given);
-    setSidebarOpen(false);
+    setError(null);
+    try {
+      const detail = await fetchConversationDetail(id);
+      setActiveId(id);
+      setMessages(detail.messages);
+      setSelectedProjectId(detail.project_id || "");
+      setActiveProjectId(detail.project_id);
+      setLlmConsent(detail.llm_consent_given);
+      setSidebarOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open conversation");
+    }
   }
 
   async function handleSend(textOverride?: string) {
     const msgText = (textOverride ?? input).trim();
     if (!msgText || sending) return;
     setError(null);
+    setLastFailedText(null);
     setSending(true);
     setStreamingText("");
+    let streamCompleted = false;
 
     try {
       let convId = activeId;
@@ -117,6 +144,7 @@ export default function ChatbotWorkspacePage() {
         });
         convId = created.id;
         setActiveId(convId);
+        setActiveProjectId(created.project_id);
       }
 
       const optimisticUser: ChatMessageItem = {
@@ -149,29 +177,49 @@ export default function ChatbotWorkspacePage() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let receivedDone = false;
+      const processEvent = async (eventText: string) => {
+        const lines = eventText.split(/\r?\n/);
+        const evType = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+        const dataLine = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
+        if (!dataLine) return;
+        const parsed = JSON.parse(dataLine);
+        if (evType === "token") {
+          setStreamingText((previous) => previous + String(parsed.text || ""));
+        } else if (evType === "meta") {
+          if (parsed.conversation_title) {
+            setConversations((previous) => previous.map((conversation) => conversation.id === convId
+              ? { ...conversation, title: parsed.conversation_title }
+              : conversation));
+          }
+        } else if (evType === "error") {
+          throw new Error(typeof parsed.detail === "string" ? parsed.detail : "The assistant could not complete this response.");
+        } else if (evType === "done") {
+          streamCompleted = true;
+          receivedDone = true;
+          await refreshList(convId || undefined);
+          setStreamingText("");
+        }
+      };
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
+        const events = buffer.split(/\r?\n\r?\n/);
         buffer = events.pop() || "";
         for (const ev of events) {
-          const lines = ev.split("\n");
-          const evType = lines.find((l) => l.startsWith("event:"))?.slice(6).trim();
-          const dataLine = lines.find((l) => l.startsWith("data:"))?.slice(5).trim();
-          if (!dataLine) continue;
-          const parsed = JSON.parse(dataLine);
-          if (evType === "token") {
-            setStreamingText((prev) => prev + parsed.text);
-          } else if (evType === "done") {
-            setStreamingText("");
-            await refreshList(convId);
-          }
+          await processEvent(ev);
         }
       }
+      if (buffer.trim()) await processEvent(buffer);
+      if (!receivedDone) throw new Error("The response stream ended before completion. Retry to get a complete answer.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send message");
+      setError(streamCompleted
+        ? "The answer completed, but the conversation history could not be refreshed. Your response is shown below."
+        : err instanceof Error ? err.message : "Failed to send message");
+      if (!streamCompleted) setLastFailedText(msgText);
     } finally {
+      if (!streamCompleted) setStreamingText("");
       setSending(false);
     }
   }
@@ -180,6 +228,18 @@ export default function ChatbotWorkspacePage() {
     const file = e.target.files?.[0];
     if (!file || !activeId) return;
     setError(null);
+    const ext = file.name.split(".").pop()?.toLowerCase();
+    if (!ext || !["pdf", "docx", "xlsx", "csv", "png", "jpg", "jpeg"].includes(ext)) {
+      setError("Choose a PDF, DOCX, XLSX, CSV, PNG, JPG, or JPEG quotation.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Quotation attachments must be 10 MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    setAttaching(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -190,21 +250,32 @@ export default function ChatbotWorkspacePage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "File attachment failed");
     } finally {
+      setAttaching(false);
       e.target.value = "";
     }
   }
 
   function handleExportTranscript() {
     const md = messages
-      .map((m) => `### ${m.role.toUpperCase()}\n${m.content}\n`)
+      .map((message) => {
+        const citations = message.sources.length
+          ? `\n\n**Sources**\n${message.sources.map((source) => `- ${source.label}${source.verification_status ? ` (${source.verification_status})` : ""}${source.is_demo ? " [DEMO]" : ""}${source.source_url ? ` — ${source.source_url}` : ""}`).join("\n")}`
+          : "";
+        const cards = Object.keys(message.cards || {}).length
+          ? `\n\n**Structured cards**\n\`\`\`json\n${JSON.stringify(message.cards, null, 2)}\n\`\`\``
+          : "";
+        return `### ${message.role.toUpperCase()}\n\n${message.content}${citations}${cards}\n`;
+      })
       .join("\n---\n\n");
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `costintel-consultation-${activeId || "export"}.md`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -229,6 +300,12 @@ export default function ChatbotWorkspacePage() {
         </div>
 
         <div className="flex-1 space-y-1 overflow-y-auto p-3">
+          {!loadingWorkspace && conversations.length === 0 && (
+            <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+              No conversations yet. Create a new chat to start.
+            </div>
+          )}
+          {loadingWorkspace && <p className="px-3 py-2 text-xs text-muted-foreground">Loading conversation history...</p>}
           {conversations.map((c) => (
             <div
               key={c.id}
@@ -238,6 +315,7 @@ export default function ChatbotWorkspacePage() {
             >
               <button
                 type="button"
+                disabled={sending}
                 className="flex-1 truncate text-left"
                 onClick={() => handleSelectConversation(c.id)}
               >
@@ -246,14 +324,21 @@ export default function ChatbotWorkspacePage() {
               <button
                 type="button"
                 aria-label="Delete conversation"
-                className="ml-2 opacity-70 hover:opacity-100"
+                disabled={sending}
+                className="ml-2 opacity-70 hover:opacity-100 disabled:opacity-30"
                 onClick={async () => {
-                  await deleteConversation(c.id);
-                  if (activeId === c.id) {
-                    setActiveId(null);
-                    setMessages([]);
+                  setError(null);
+                  try {
+                    await deleteConversation(c.id);
+                    if (activeId === c.id) {
+                      setActiveId(null);
+                      setActiveProjectId(null);
+                      setMessages([]);
+                    }
+                    await refreshList();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Could not delete conversation");
                   }
-                  await refreshList();
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -279,6 +364,7 @@ export default function ChatbotWorkspacePage() {
               </option>
             ))}
           </select>
+          {activeId && <p className="text-[11px] text-slate-500">Current chat remains linked to {activeProjectId ? "its saved project" : "no project"}. This selection is used for the next new chat.</p>}
 
           <label className="flex items-start gap-2 text-slate-600">
             <input
@@ -318,6 +404,7 @@ export default function ChatbotWorkspacePage() {
             <Button
               variant="outline"
               size="sm"
+              disabled={messages.length === 0}
               onClick={() =>
                 navigator.clipboard?.writeText(messages.map((m) => m.content).join("\n\n"))
               }
@@ -325,7 +412,7 @@ export default function ChatbotWorkspacePage() {
               <Copy className="h-3.5 w-3.5" />
               Copy
             </Button>
-            <Button variant="outline" size="sm" onClick={handleExportTranscript}>
+            <Button variant="outline" size="sm" onClick={handleExportTranscript} disabled={messages.length === 0}>
               <Download className="h-3.5 w-3.5" />
               Export
             </Button>
@@ -341,8 +428,15 @@ export default function ChatbotWorkspacePage() {
         </div>
 
         {error && (
-          <div className="mx-4 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {error}
+          <div className="mx-4 mt-3">
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+              <p>{error}</p>
+              {lastFailedText && (
+                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void handleSend(lastFailedText)} disabled={sending}>
+                  Retry message
+                </Button>
+              )}
+            </div>
           </div>
         )}
 
@@ -356,6 +450,7 @@ export default function ChatbotWorkspacePage() {
                 Ask about project scope, deterministic cost estimates, company benchmarks, or vendor
                 quotations.
               </p>
+              {!activeId && <p className="text-xs text-muted-foreground">Your first message creates a conversation linked to the selected project, if any.</p>}
               <div className="grid gap-2 text-left sm:grid-cols-2">
                 {SUGGESTED_PROMPTS.map((q) => (
                   <button
@@ -424,6 +519,36 @@ export default function ChatbotWorkspacePage() {
                 </div>
               )}
 
+              {m.cards?.quotation_card && (
+                <Card className="mt-3 border-slate-200 bg-slate-50">
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-xs uppercase text-slate-700">Quotation analysis</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 pb-3 text-xs">
+                    {m.cards.quotation_card.available === false ? (
+                      <p className="text-slate-600">{String(m.cards.quotation_card.message || "Quotation analysis is unavailable.")}</p>
+                    ) : (
+                      <>
+                        <p className="font-medium">
+                          {String(m.cards.quotation_card.vendor_name_untrusted || "Vendor")}
+                          {m.cards.quotation_card.quoted_amount != null
+                            ? ` · ${String(m.cards.quotation_card.currency || "")} ${String(m.cards.quotation_card.quoted_amount)}`
+                            : ""}
+                        </p>
+                        <p className="text-slate-600">
+                          Status: {String(m.cards.quotation_card.status || "Not available")} · Findings: {Array.isArray(m.cards.quotation_card.findings) ? m.cards.quotation_card.findings.length : 0}
+                        </p>
+                        {activeProjectId && m.cards.quotation_card.quotation_id && (
+                          <Link className="inline-block underline" href={`/projects/${activeProjectId}/quotations/${String(m.cards.quotation_card.quotation_id)}`}>
+                            Open quotation review
+                          </Link>
+                        )}
+                      </>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
               {m.sources && m.sources.length > 0 && (
                 <div className="mt-3 space-y-1 border-t pt-2 text-xs text-slate-500">
                   <div className="font-semibold text-slate-600">Source Citations:</div>
@@ -467,8 +592,15 @@ export default function ChatbotWorkspacePage() {
 
           {streamingText && (
             <div className="mx-auto max-w-3xl rounded-lg border border-slate-200 bg-white p-4 text-sm">
-              <div className="mb-1 text-xs font-semibold uppercase text-slate-500">ASSISTANT</div>
+              <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase text-slate-500">
+                <span className={`h-2 w-2 rounded-full bg-blue-600 ${sending ? "animate-pulse" : ""}`} />{sending ? "Assistant is responding" : "Completed response"}
+              </div>
               <div className="whitespace-pre-wrap">{streamingText}</div>
+            </div>
+          )}
+          {sending && !streamingText && (
+            <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600" role="status">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-blue-600" />Preparing response and checking project sources...
             </div>
           )}
         </main>
@@ -492,11 +624,11 @@ export default function ChatbotWorkspacePage() {
               type="button"
               variant="outline"
               size="sm"
-              disabled={!activeId || !selectedProjectId}
-              title="Attach vendor quotation (requires linked project)"
+              disabled={!activeId || !activeProjectId || attaching || sending}
+              title={activeProjectId ? "Attach vendor quotation to this project-linked conversation" : "Start a chat linked to a project before attaching"}
               onClick={() => fileRef.current?.click()}
             >
-              <Paperclip className="h-4 w-4" />
+              <Paperclip className={`h-4 w-4 ${attaching ? "animate-pulse" : ""}`} />
             </Button>
             <Input
               value={input}

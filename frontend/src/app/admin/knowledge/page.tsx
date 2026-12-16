@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpen, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import {
   deleteKnowledgeDocument,
   fetchKnowledgeDocuments,
+  reindexKnowledgeDocument,
   uploadKnowledgeDocument,
 } from "@/lib/api";
 import type { KnowledgeDocumentItem } from "@/types/knowledge";
 
 export default function AdminKnowledgeBasePage() {
-  const router = useRouter();
   const [docs, setDocs] = useState<KnowledgeDocumentItem[]>([]);
   const [title, setTitle] = useState("");
   const [documentType, setDocumentType] = useState("methodology");
@@ -30,26 +30,34 @@ export default function AdminKnowledgeBasePage() {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actingOn, setActingOn] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       setDocs(await fetchKnowledgeDocuments());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load knowledge base");
+    } catch (loadError) {
+      setError(loadError);
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load();
-  }, [router]);
+    void load();
+  }, [load]);
 
   async function handleIngest(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
+    if (!file && !contentText.trim()) {
+      setError(new Error("Add a document file or paste document text before ingestion."));
+      return;
+    }
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -65,6 +73,7 @@ export default function AdminKnowledgeBasePage() {
       if (file) fd.append("file", file);
 
       await uploadKnowledgeDocument(fd);
+      setNotice("Document ingested. Its current processing status is shown in the registry below.");
       setTitle("");
       setSourceUrl("");
       setPublisher("");
@@ -75,6 +84,36 @@ export default function AdminKnowledgeBasePage() {
       setError(err instanceof Error ? err.message : "Ingestion failed");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleReindex(documentId: string) {
+    setActingOn(documentId);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await reindexKnowledgeDocument(documentId);
+      setDocs((current) => current.map((doc) => doc.id === updated.id ? updated : doc));
+      setNotice(`Reindex requested. Current status: ${updated.ingestion_status}.`);
+    } catch (actionError) {
+      setError(actionError);
+    } finally {
+      setActingOn(null);
+    }
+  }
+
+  async function handleDelete(documentId: string) {
+    setActingOn(documentId);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteKnowledgeDocument(documentId);
+      setDocs((current) => current.filter((doc) => doc.id !== documentId));
+      setNotice("Knowledge document deleted.");
+    } catch (actionError) {
+      setError(actionError);
+    } finally {
+      setActingOn(null);
     }
   }
 
@@ -101,11 +140,8 @@ export default function AdminKnowledgeBasePage() {
           </Button>
         </div>
 
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error !== null && <ErrorBanner error={error} />}
+        {notice && <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</div>}
 
         <Card>
           <CardHeader>
@@ -205,7 +241,7 @@ export default function AdminKnowledgeBasePage() {
                 />
               </div>
 
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" disabled={submitting || (!file && !contentText.trim())}>
                 <Upload className="h-4 w-4" />
                 {submitting ? "Ingesting..." : "Ingest & Index Document"}
               </Button>
@@ -221,8 +257,10 @@ export default function AdminKnowledgeBasePage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            {loading ? (
-              <p className="text-sm text-slate-500">Loading...</p>
+            {loading ? <TableSkeleton rows={5} columns={6} /> : error !== null && docs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Document list is unavailable. Retry using the alert above.</p>
+            ) : docs.length === 0 ? (
+              <EmptyState title="No indexed documents" description="Ingest a verified document above to add it to the knowledge registry." className="min-h-40" />
             ) : (
               <table className="w-full text-left text-sm">
                 <thead>
@@ -232,7 +270,8 @@ export default function AdminKnowledgeBasePage() {
                     <th className="py-2 pr-3">Verification</th>
                     <th className="py-2 pr-3">Ingestion</th>
                     <th className="py-2 pr-3">Chunks</th>
-                    <th className="py-2 text-right">Delete</th>
+                    <th className="py-2 pr-3">Updated</th>
+                    <th className="py-2 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -250,14 +289,22 @@ export default function AdminKnowledgeBasePage() {
                       <td className="py-2 pr-3 text-xs uppercase">{d.verification_status}</td>
                       <td className="py-2 pr-3 text-xs">{d.ingestion_status}</td>
                       <td className="py-2 pr-3">{d.chunk_count}</td>
+                      <td className="py-2 pr-3 text-xs text-muted-foreground">{d.updated_at}</td>
                       <td className="py-2 text-right">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={actingOn !== null || submitting}
+                          onClick={() => void handleReindex(d.id)}
+                        >
+                          {actingOn === d.id ? "Working..." : "Reindex"}
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={async () => {
-                            await deleteKnowledgeDocument(d.id);
-                            await load();
-                          }}
+                          disabled={actingOn !== null || submitting}
+                          onClick={() => void handleDelete(d.id)}
+                          aria-label={`Delete ${d.title}`}
                         >
                           <Trash2 className="h-4 w-4 text-slate-500" />
                         </Button>

@@ -7,14 +7,9 @@ import {
   AlertTriangle,
   BarChart3,
   Building2,
-  Calculator,
   FileSearch,
   FolderKanban,
-  History,
-  LogOut,
-  MessageSquare,
   Plus,
-  Settings,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -28,17 +23,12 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  fetchDashboardSummary,
-  fetchMe,
-  logoutUser,
-} from "@/lib/api";
-import type { Organization, User } from "@/types/auth";
+import { fetchDashboardSummary, fetchMe } from "@/lib/api";
+import type { Organization } from "@/types/auth";
 import type { DashboardSummary } from "@/types/phase10";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,7 +38,6 @@ export default function DashboardPage() {
     async function loadDashboard() {
       try {
         const [meData, dashData] = await Promise.all([fetchMe(), fetchDashboardSummary()]);
-        setUser(meData.user);
         setOrganization(meData.organization);
         setSummary(dashData);
       } catch (err) {
@@ -62,20 +51,15 @@ export default function DashboardPage() {
     loadDashboard();
   }, [router]);
 
-  async function handleLogout() {
-    await logoutUser();
-    router.push("/login");
-  }
-
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
+      <div className="flex items-center justify-center py-16 text-sm text-slate-600">
         Loading workspace analytics...
       </div>
     );
   }
 
-  if (error || !user || !organization || !summary) {
+  if (error || !organization || !summary) {
     return null;
   }
 
@@ -87,68 +71,8 @@ export default function DashboardPage() {
   }));
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white">
-              <Calculator className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-slate-900">CostIntel AI</div>
-              <div className="text-xs text-slate-500">{organization.name}</div>
-            </div>
-          </div>
-
-          <nav className="flex flex-wrap items-center gap-1.5">
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/projects">Projects</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/chat">Consultant Chat</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/chat/history">
-                <History className="h-3.5 w-3.5" />
-                Chat History
-              </Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/companies">Companies</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/benchmarks">Benchmarks</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/data-sources">Data Sources</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/settings">
-                <Settings className="h-3.5 w-3.5" />
-                Settings
-              </Link>
-            </Button>
-            {(user.role === "owner" || user.role === "admin") && (
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/admin">Admin</Link>
-              </Button>
-            )}
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="text-sm font-medium text-slate-900">{user.full_name}</div>
-              <div className="text-xs uppercase tracking-wide text-slate-500">{user.role}</div>
-            </div>
-            <Button variant="outline" size="sm" onClick={handleLogout}>
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+    <div className="text-slate-900">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-950">
@@ -161,7 +85,6 @@ export default function DashboardPage() {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
               <Link href="/projects/builder">
-                <MessageSquare className="h-4 w-4" />
                 Scope Builder
               </Link>
             </Button>
@@ -531,7 +454,7 @@ export default function DashboardPage() {
             </div>
           </CardContent>
         </Card>
-      </main>
+      </div>
     </div>
   );
 }

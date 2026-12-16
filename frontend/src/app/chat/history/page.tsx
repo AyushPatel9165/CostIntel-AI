@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquare, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import { fetchConversations } from "@/lib/api";
 import type { ConversationItem } from "@/types/chat";
 
@@ -15,21 +16,23 @@ export default function ChatHistoryPage() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setConversations(await fetchConversations());
+    } catch (loadError) {
+      setError(loadError);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const list = await fetchConversations();
-        setConversations(list);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load chat history");
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [router]);
+    void load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,7 +45,7 @@ export default function ChatHistoryPage() {
       <div className="mx-auto max-w-5xl space-y-6 px-6 py-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="ghost" size="sm" asChild>
               <Link href="/dashboard">
                 <ArrowLeft className="h-4 w-4" />
                 Dashboard
@@ -73,26 +76,19 @@ export default function ChatHistoryPage() {
           />
         </div>
 
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error !== null && <ErrorBanner error={error} onRetry={() => void load()} />}
 
         {loading ? (
-          <p className="text-sm text-slate-500">Loading conversations...</p>
+          <TableSkeleton rows={5} columns={3} />
+        ) : error !== null ? (
+          <p className="text-sm text-muted-foreground">Conversation history is unavailable until the request succeeds. Retry using the alert above.</p>
         ) : filtered.length === 0 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <MessageSquare className="h-5 w-5 text-slate-600" />
-                No saved conversations found
-              </CardTitle>
-              <CardDescription>
-                Start a consultation in the AI Cost Consultant workspace.
-              </CardDescription>
-            </CardHeader>
-          </Card>
+          <EmptyState
+            icon={<MessageSquare className="h-5 w-5" />}
+            title={search ? "No conversations match your search" : "No saved conversations"}
+            description={search ? "Try another title or clear the search field." : "Start a consultation in the AI Cost Consultant workspace."}
+            primaryAction={search ? { label: "Clear search", onClick: () => setSearch("") } : { label: "New consultation", onClick: () => router.push("/chat") }}
+          />
         ) : (
           <div className="space-y-3">
             {filtered.map((conv) => (
@@ -101,7 +97,7 @@ export default function ChatHistoryPage() {
                   <div>
                     <div className="font-medium text-slate-900">{conv.title}</div>
                     <div className="text-xs text-slate-500">
-                      Updated: {new Date(conv.updated_at).toLocaleString()}
+                      Updated: {Number.isNaN(Date.parse(conv.updated_at)) ? "Unknown" : new Date(conv.updated_at).toLocaleString()}
                       {conv.project_id ? ` · Linked Project: ${conv.project_id}` : ""}
                     </div>
                   </div>

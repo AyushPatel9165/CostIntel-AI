@@ -1,3 +1,5 @@
+import type { ScopeTask } from "@/types/requirement";
+
 export interface WbsTaskLine {
   title: string;
   role_code: string;
@@ -93,4 +95,5 @@ export interface EstimateCreatePayload {
   city?: string;
   rate_type: "employee" | "freelancer" | "agency" | "consulting" | "enterprise";
   currency: string;
+  explicit_tasks?: Array<Omit<ScopeTask, "id">>;
 }

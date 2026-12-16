@@ -12,7 +12,11 @@ import type { ProjectRequirement, ScopeBreakdown, ScopeTask } from "@/types/requ
 import type { CompanyDetail, CompanyListResponse } from "@/types/company";
 import type { QuotationRecord, RiskFinding } from "@/types/quotation";
 import type { ChatMessageItem, ConversationDetail, ConversationItem } from "@/types/chat";
-import type { KnowledgeDocumentItem, KnowledgeSearchResult } from "@/types/knowledge";
+import type {
+  KnowledgeDocumentItem,
+  KnowledgeSearchResult,
+  SimilarProjectItem,
+} from "@/types/knowledge";
 import type {
   AdminOverviewResponse,
   AuditLogItem,
@@ -25,6 +29,16 @@ const CSRF_COOKIE_NAME = "costintel_csrf_token";
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 let inMemoryCsrfToken: string | null = null;
+
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
 
 function readCsrfCookie(): string | null {
   if (typeof document === "undefined") return null;
@@ -88,7 +102,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     } catch {
       // ignore non-JSON error body
     }
-    throw new Error(message);
+    throw new ApiRequestError(message, res.status);
   }
 
   return res.json() as Promise<T>;
@@ -231,6 +245,12 @@ export async function rollbackImportBatch(batchId: string): Promise<ImportBatchR
   });
 }
 
+export async function rollbackCompanyImportBatch(batchId: string): Promise<ImportBatchRecord> {
+  return request<ImportBatchRecord>(`/api/v1/admin/companies/imports/${batchId}/rollback`, {
+    method: "POST",
+  });
+}
+
 export interface VendorQuoteStagingRecord {
   id: string;
   quote_reference: string;
@@ -252,11 +272,12 @@ export async function fetchVendorQuoteStaging(): Promise<VendorQuoteStagingRecor
 
 export async function reviewVendorQuoteStaging(
   stagingIds: string[],
-  action: "approve" | "reject"
+  action: "approve" | "reject",
+  dryRun = false
 ): Promise<{ action: string; updated: number; buckets: Array<Record<string, unknown>> }> {
   return request(`/api/v1/admin/vendor-quote-staging/review`, {
     method: "POST",
-    body: JSON.stringify({ staging_ids: stagingIds, action, dry_run: false }),
+    body: JSON.stringify({ staging_ids: stagingIds, action, dry_run: dryRun }),
   });
 }
 
@@ -337,9 +358,14 @@ export async function fetchCompanies(params: {
   technology?: string;
   country?: string;
   city?: string;
+  size?: string;
   category?: string;
   certification?: string;
+  budget_max?: number;
+  min_experience?: number;
   include_demo?: boolean;
+  page?: number;
+  page_size?: number;
 }): Promise<CompanyListResponse> {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
@@ -496,6 +522,12 @@ export async function deleteKnowledgeDocument(docId: string): Promise<void> {
   if (!res.ok) throw new Error(`Delete failed (${res.status})`);
 }
 
+export async function reindexKnowledgeDocument(docId: string): Promise<KnowledgeDocumentItem> {
+  return request<KnowledgeDocumentItem>(`/api/v1/admin/knowledge/documents/${docId}/reindex`, {
+    method: "POST",
+  });
+}
+
 export async function searchKnowledge(
   query: string,
   topK = 5
@@ -512,6 +544,10 @@ export async function fetchDashboardSummary(): Promise<DashboardSummary> {
 
 export async function fetchProject(projectId: string): Promise<Project> {
   return request<Project>(`/api/v1/projects/${projectId}`);
+}
+
+export async function fetchSimilarProjects(projectId: string): Promise<SimilarProjectItem[]> {
+  return request<SimilarProjectItem[]>(`/api/v1/projects/${projectId}/similar`);
 }
 
 export async function fetchProjectReports(projectId: string): Promise<ProjectReportItem[]> {
@@ -540,10 +576,13 @@ export async function downloadProjectReport(reportId: string, filename: string):
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 export async function updateMyProfile(payload: {

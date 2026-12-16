@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, RotateCcw, Upload } from "lucide-react";
 import { AdminGovernanceTabs } from "@/components/AdminGovernanceTabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import {
   fetchDatasets,
   fetchExchangeRates,
@@ -16,10 +16,12 @@ import {
   fetchPricingSources,
   fetchRefreshStatus,
   fetchVendorQuoteStaging,
+  rollbackCompanyImportBatch,
   reviewVendorQuoteStaging,
   rollbackImportBatch,
   triggerCloudRefresh,
   triggerEcbRefresh,
+  uploadCompanyCsv,
   uploadCsvImport,
   type RefreshStatusRecord,
   type VendorQuoteStagingRecord,
@@ -41,7 +43,6 @@ const TEMPLATES = [
 ];
 
 export default function AdminDataPage() {
-  const router = useRouter();
   const [sources, setSources] = useState<PricingSource[]>([]);
   const [datasets, setDatasets] = useState<DatasetInventoryRecord[]>([]);
   const [fxRates, setFxRates] = useState<ExchangeRateRecord[]>([]);
@@ -51,35 +52,46 @@ export default function AdminDataPage() {
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatusRecord | null>(null);
   const [templateType, setTemplateType] = useState("agency_rates");
   const [dryRun, setDryRun] = useState(true);
+  const [companyTemplate, setCompanyTemplate] = useState("companies");
+  const [companyDryRun, setCompanyDryRun] = useState(true);
+  const [companyFile, setCompanyFile] = useState<File | null>(null);
   const [expectedCurrency, setExpectedCurrency] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [lastBatch, setLastBatch] = useState<ImportBatchRecord | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [companyUploading, setCompanyUploading] = useState(false);
+  const [stagingDryRun, setStagingDryRun] = useState(true);
+  const [acting, setActing] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function loadAll() {
     setLoading(true);
     setError(null);
+    setStatusError(null);
     try {
-      const [s, d, f, b, vq, rs] = await Promise.all([
+      const results = await Promise.allSettled([
         fetchPricingSources(),
         fetchDatasets(),
         fetchExchangeRates(),
         fetchImportBatches(),
-        fetchVendorQuoteStaging().catch(() => []),
-        fetchRefreshStatus().catch(() => null),
+        fetchVendorQuoteStaging(),
+        fetchRefreshStatus(),
       ]);
-      setSources(s);
-      setDatasets(d);
-      setFxRates(f);
-      setBatches(b);
-      setStagingRows(vq);
-      setRefreshStatus(rs);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Admin access required or failed to load data"
-      );
+      const coreError = results.slice(0, 4).find((result) => result.status === "rejected");
+      if (coreError && coreError.status === "rejected") throw coreError.reason;
+      if (results[0].status === "fulfilled") setSources(results[0].value);
+      if (results[1].status === "fulfilled") setDatasets(results[1].value);
+      if (results[2].status === "fulfilled") setFxRates(results[2].value);
+      if (results[3].status === "fulfilled") setBatches(results[3].value);
+      if (results[4].status === "fulfilled") setStagingRows(results[4].value);
+      if (results[5].status === "fulfilled") setRefreshStatus(results[5].value);
+      const optionalErrors = results.slice(4).filter((result) => result.status === "rejected");
+      if (optionalErrors.length > 0) setStatusError(optionalErrors[0].status === "rejected" ? optionalErrors[0].reason : null);
+    } catch (loadError) {
+      setError(loadError);
     } finally {
       setLoading(false);
     }
@@ -87,13 +99,14 @@ export default function AdminDataPage() {
 
   useEffect(() => {
     loadAll();
-  }, [router]);
+  }, []);
 
   async function handleImport(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!file) return;
     setUploading(true);
     setError(null);
+    setNotice(null);
     try {
       const fd = new FormData();
       fd.append("template_type", templateType);
@@ -104,6 +117,7 @@ export default function AdminDataPage() {
       fd.append("file", file);
       const res = await uploadCsvImport(fd);
       setLastBatch(res);
+      setNotice(`Pricing import completed with status ${res.status}.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "CSV import failed");
@@ -112,13 +126,66 @@ export default function AdminDataPage() {
     }
   }
 
+  async function handleCompanyImport(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!companyFile) return;
+    setCompanyUploading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const fd = new FormData();
+      fd.append("template_type", companyTemplate);
+      fd.append("dry_run", String(companyDryRun));
+      fd.append("file", companyFile);
+      const batch = await uploadCompanyCsv(fd);
+      setLastBatch(batch);
+      setCompanyFile(null);
+      setNotice(`Company CSV import completed with status ${batch.status}.`);
+      await loadAll();
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "Company CSV import failed.");
+    } finally {
+      setCompanyUploading(false);
+    }
+  }
+
   async function handleRollback(batchId: string) {
+    setActing(batchId);
     setError(null);
     try {
       await rollbackImportBatch(batchId);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Rollback failed");
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function handleCompanyRollback(batchId: string) {
+    setActing(batchId);
+    setError(null);
+    try {
+      await rollbackCompanyImportBatch(batchId);
+      await loadAll();
+    } catch (rollbackError) {
+      setError(rollbackError instanceof Error ? rollbackError.message : "Company import rollback failed");
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function handleRefresh(kind: "ecb" | "cloud") {
+    setActing(kind);
+    setError(null);
+    try {
+      await (kind === "ecb" ? triggerEcbRefresh() : triggerCloudRefresh());
+      setNotice(`${kind === "ecb" ? "ECB exchange rate" : "Cloud pricing"} refresh completed.`);
+      await loadAll();
+    } catch (refreshError) {
+      setError(refreshError instanceof Error ? refreshError.message : "Data refresh failed");
+    } finally {
+      setActing(null);
     }
   }
 
@@ -153,11 +220,9 @@ export default function AdminDataPage() {
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error !== null && <ErrorBanner error={error} />}
+        {statusError !== null && <ErrorBanner error={statusError} onRetry={() => void loadAll()} />}
+        {notice && <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</div>}
 
         <AdminGovernanceTabs />
 
@@ -245,6 +310,41 @@ export default function AdminDataPage() {
 
         <Card>
           <CardHeader>
+            <CardTitle>Company and vendor intelligence CSV import</CardTitle>
+            <CardDescription>
+              Validate or import company profiles, services, portfolio case studies, or public reviews. Company templates preserve row-level validation and batch rollback.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCompanyImport} className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="company-template">Company template</Label>
+                  <select id="company-template" value={companyTemplate} onChange={(event) => setCompanyTemplate(event.target.value)} className="flex h-10 w-full rounded-md border border-input bg-card px-3 text-sm">
+                    {["companies", "company_services", "company_portfolio", "company_reviews"].map((template) => <option key={template} value={template}>{template}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="company-csv">CSV file</Label>
+                  <Input id="company-csv" type="file" accept=".csv" required onChange={(event) => setCompanyFile(event.target.files?.[0] || null)} />
+                </div>
+                <div className="flex items-end">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={companyDryRun} onChange={(event) => setCompanyDryRun(event.target.checked)} />
+                    Dry-run validation only
+                  </label>
+                </div>
+              </div>
+              <Button type="submit" disabled={companyUploading || !companyFile}>
+                <Upload className="h-4 w-4" />
+                {companyUploading ? "Processing..." : companyDryRun ? "Validate company CSV" : "Import company CSV"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>Automated Data Refresh Status</CardTitle>
             <CardDescription>
               Live ECB exchange rates and Azure/AWS cloud pricing refresh timestamps.
@@ -265,22 +365,18 @@ export default function AdminDataPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={async () => {
-                  await triggerEcbRefresh();
-                  await loadAll();
-                }}
+                disabled={acting !== null || loading}
+                onClick={() => void handleRefresh("ecb")}
               >
-                Refresh ECB FX
+                {acting === "ecb" ? "Refreshing..." : "Refresh ECB FX"}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                onClick={async () => {
-                  await triggerCloudRefresh();
-                  await loadAll();
-                }}
+                disabled={acting !== null || loading}
+                onClick={() => void handleRefresh("cloud")}
               >
-                Refresh Cloud Prices
+                {acting === "cloud" ? "Refreshing..." : "Refresh Cloud Prices"}
               </Button>
             </div>
           </CardContent>
@@ -300,6 +396,10 @@ export default function AdminDataPage() {
                 {stagingMsg}
               </div>
             )}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={stagingDryRun} onChange={(event) => setStagingDryRun(event.target.checked)} />
+              Dry-run vendor quote review (preview publishing without changing benchmark rates)
+            </label>
             {stagingRows.length === 0 ? (
               <p className="text-sm text-slate-500">No staged vendor quotation rates yet.</p>
             ) : (
@@ -334,23 +434,46 @@ export default function AdminDataPage() {
                             <Button
                               size="sm"
                               variant="outline"
+                              disabled={acting !== null}
                               onClick={async () => {
-                                const res = await reviewVendorQuoteStaging([row.id], "approve");
-                                setStagingMsg(JSON.stringify(res.buckets));
-                                await loadAll();
+                                setActing(row.id);
+                                setError(null);
+                                try {
+                                  const res = await reviewVendorQuoteStaging([row.id], "approve", stagingDryRun);
+                                  setStagingMsg(stagingDryRun
+                                    ? `Dry-run approval preview: ${res.updated} rows would be reviewed. Buckets: ${JSON.stringify(res.buckets)}`
+                                    : `Approval completed for ${res.updated} rows. Buckets: ${JSON.stringify(res.buckets)}`);
+                                  if (!stagingDryRun) await loadAll();
+                                } catch (reviewError) {
+                                  setError(reviewError instanceof Error ? reviewError.message : "Could not review vendor quote");
+                                } finally {
+                                  setActing(null);
+                                }
                               }}
                             >
-                              Approve
+                              {acting === row.id ? "Reviewing..." : stagingDryRun ? "Preview approve" : "Approve"}
                             </Button>
                             <Button
                               size="sm"
                               variant="ghost"
+                              disabled={acting !== null}
                               onClick={async () => {
-                                await reviewVendorQuoteStaging([row.id], "reject");
-                                await loadAll();
+                                setActing(row.id);
+                                setError(null);
+                                try {
+                                  const res = await reviewVendorQuoteStaging([row.id], "reject", stagingDryRun);
+                                  setStagingMsg(stagingDryRun
+                                    ? `Dry-run rejection preview completed for ${res.updated} rows; no records were changed.`
+                                    : `Rejection completed for ${res.updated} rows.`);
+                                  if (!stagingDryRun) await loadAll();
+                                } catch (reviewError) {
+                                  setError(reviewError instanceof Error ? reviewError.message : "Could not reject vendor quote");
+                                } finally {
+                                  setActing(null);
+                                }
                               }}
                             >
-                              Reject
+                              {stagingDryRun ? "Preview reject" : "Reject"}
                             </Button>
                           </div>
                         )}
@@ -369,9 +492,11 @@ export default function AdminDataPage() {
           </CardHeader>
           <CardContent className="overflow-x-auto">
             {loading ? (
-              <p className="text-sm text-slate-500">Loading...</p>
+              <TableSkeleton rows={5} columns={5} />
+            ) : error !== null && batches.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Import batch history is unavailable. Retry using the alert above.</p>
             ) : batches.length === 0 ? (
-              <p className="text-sm text-slate-500">No CSV import batches yet.</p>
+              <EmptyState title="No CSV imports yet" description="Pricing and company import batches will appear here after validation or import." className="min-h-36" />
             ) : (
               <table className="w-full text-left text-sm">
                 <thead>
@@ -388,7 +513,7 @@ export default function AdminDataPage() {
                     <tr key={b.id}>
                       <td className="py-2 pr-4 font-medium">{b.original_filename}</td>
                       <td className="py-2 pr-4 text-slate-600">{b.template_type}</td>
-                      <td className="py-2 pr-4 uppercase text-xs font-medium">{b.status}</td>
+                      <td className="py-2 pr-4 uppercase text-xs font-medium">{b.status}{b.dry_run ? " · dry run" : ""}</td>
                       <td className="py-2 pr-4">
                         {b.valid_rows} / {b.total_rows}
                       </td>
@@ -397,10 +522,11 @@ export default function AdminDataPage() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => handleRollback(b.id)}
+                            disabled={acting !== null}
+                            onClick={() => void (b.template_type === "companies" || b.template_type.startsWith("company_") ? handleCompanyRollback(b.id) : handleRollback(b.id))}
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            Rollback
+                            {acting === b.id ? "Rolling back..." : "Rollback"}
                           </Button>
                         )}
                       </td>

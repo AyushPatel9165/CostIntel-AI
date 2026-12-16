@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, Database, ExternalLink, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import { Label } from "@/components/ui/label";
 import { fetchBenchmarkRates, fetchBenchmarkRoles, fetchLlmPricing, type LlmPricingRecord } from "@/lib/api";
 import type { RegionalRateRecord, RoleOption } from "@/types/pricing";
@@ -22,23 +22,7 @@ const REGIONS = [
   "Global",
 ];
 
-const INDIA_CITIES = [
-  "",
-  "Bengaluru",
-  "Mumbai",
-  "Delhi NCR",
-  "Hyderabad",
-  "Pune",
-  "Chennai",
-  "Indore",
-  "Ahmedabad",
-  "Jaipur",
-  "Kolkata",
-  "Other cities",
-];
-
 export default function MarketBenchmarkExplorerPage() {
-  const router = useRouter();
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [rates, setRates] = useState<RegionalRateRecord[]>([]);
   const [llmPricing, setLlmPricing] = useState<LlmPricingRecord[]>([]);
@@ -49,38 +33,57 @@ export default function MarketBenchmarkExplorerPage() {
   const [currency, setCurrency] = useState("");
   const [includeDemo, setIncludeDemo] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [rolesError, setRolesError] = useState<unknown>(null);
+  const [llmPricingError, setLlmPricingError] = useState<unknown>(null);
 
-  async function loadRates() {
+  const loadRates = useCallback(async (filters: {
+    region: string;
+    city: string;
+    roleCode: string;
+    rateType: string;
+    currency: string;
+    includeDemo: boolean;
+  }) => {
     setLoading(true);
     setError(null);
     try {
       const data = await fetchBenchmarkRates({
-        region: region || undefined,
-        city: city || undefined,
-        role_code: roleCode || undefined,
-        rate_type: rateType || undefined,
-        currency: currency || undefined,
-        include_demo: includeDemo,
+        region: filters.region || undefined,
+        city: filters.city || undefined,
+        role_code: filters.roleCode || undefined,
+        rate_type: filters.rateType || undefined,
+        currency: filters.currency || undefined,
+        include_demo: filters.includeDemo,
       });
       setRates(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load benchmarks");
+      setError(err);
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     fetchBenchmarkRoles()
       .then(setRoles)
-      .catch(() => {});
+      .catch(setRolesError);
     fetchLlmPricing()
       .then(setLlmPricing)
-      .catch(() => {});
-    loadRates();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router]);
+      .catch(setLlmPricingError);
+    void loadRates({
+      region: "India",
+      city: "",
+      roleCode: "",
+      rateType: "",
+      currency: "",
+      includeDemo: true,
+    });
+  }, [loadRates]);
+
+  function applyFilters() {
+    void loadRates({ region, city, roleCode, rateType, currency, includeDemo });
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 py-8">
@@ -135,17 +138,13 @@ export default function MarketBenchmarkExplorerPage() {
 
               <div className="space-y-1.5">
                 <Label>City</Label>
-                <select
+                <input
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
+                  placeholder="Any city"
                   className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
-                >
-                  {INDIA_CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c || "All cities"}
-                    </option>
-                  ))}
-                </select>
+                  aria-label="City filter"
+                />
               </div>
 
               <div className="space-y-1.5">
@@ -206,7 +205,7 @@ export default function MarketBenchmarkExplorerPage() {
                 />
                 Include DEMO - UNVERIFIED placeholder rates
               </label>
-              <Button size="sm" onClick={loadRates} disabled={loading}>
+              <Button size="sm" onClick={applyFilters} disabled={loading}>
                 <Search className="h-4 w-4" />
                 {loading ? "Loading..." : "Apply Filters"}
               </Button>
@@ -214,21 +213,19 @@ export default function MarketBenchmarkExplorerPage() {
           </CardContent>
         </Card>
 
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error !== null && <ErrorBanner error={error} onRetry={applyFilters} />}
+        {rolesError !== null && <ErrorBanner error={rolesError} />}
+        {llmPricingError !== null && <ErrorBanner error={llmPricingError} />}
 
         <Card>
           <CardHeader>
             <CardTitle>Benchmark Rates ({rates.length})</CardTitle>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            {rates.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">
-                No rates match the selected filters. Import verified CSV datasets via Admin Data Manager.
-              </p>
+            {loading ? (
+              <TableSkeleton rows={5} columns={7} />
+            ) : rates.length === 0 ? (
+              <EmptyState title="No regional rates found" description="No rates match the selected filters. Adjust the filters or check available benchmark data." />
             ) : (
               <table className="w-full text-left text-sm">
                 <thead>
@@ -249,9 +246,17 @@ export default function MarketBenchmarkExplorerPage() {
                       <td className="py-2.5 pr-4 text-slate-600">
                         {r.city ? `${r.city}, ${r.region}` : r.region}
                       </td>
-                      <td className="py-2.5 pr-4 capitalize text-slate-600">{r.rate_type}</td>
+                      <td className="py-2.5 pr-4 text-slate-600">
+                        <span className="capitalize">{r.rate_type}</span>
+                        <span className="block text-xs text-muted-foreground">{r.unit}</span>
+                      </td>
                       <td className="py-2.5 pr-4 text-right font-medium">
-                        {r.hourly_rate} {r.currency}/hr
+                        <span className="block">{r.currency} {r.hourly_rate}/{r.unit}</span>
+                        {r.rate_type === "employee" && r.annual_salary != null && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            Annual salary: {r.currency} {r.annual_salary}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 text-xs text-slate-600">
                         {r.source_url ? (
@@ -298,8 +303,10 @@ export default function MarketBenchmarkExplorerPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            {llmPricing.length === 0 ? (
-              <p className="text-sm text-slate-500">No LLM pricing records imported yet.</p>
+            {llmPricingError !== null ? (
+              <p className="text-sm text-muted-foreground">LLM pricing is unavailable. Use the error above to retry or check access.</p>
+            ) : llmPricing.length === 0 ? (
+              <EmptyState title="No LLM pricing records" description="No model pricing records were returned by the existing pricing endpoint." className="min-h-36" />
             ) : (
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">

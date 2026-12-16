@@ -41,3 +41,13 @@ export interface KnowledgeSearchResult {
   message: string;
   hits: KnowledgeSearchHit[];
 }
+
+export interface SimilarProjectItem {
+  project_id: string;
+  name: string;
+  category: string;
+  similarity_score: number;
+  estimate_id: string | null;
+  currency: string;
+  expected_cost: number | null;
+}

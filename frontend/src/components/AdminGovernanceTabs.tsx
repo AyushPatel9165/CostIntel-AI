@@ -16,9 +16,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import {
   fetchAdminOverview,
   fetchAuditLogs,
+  fetchMe,
   fetchOrgUsers,
   updateOrgUserRole,
 } from "@/lib/api";
@@ -32,6 +34,9 @@ export function AdminGovernanceTabs() {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
+  const [currentRole, setCurrentRole] = useState<User["role"] | null>(null);
+  const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
+  const [filteringLogs, setFilteringLogs] = useState(false);
   const [actionFilter, setActionFilter] = useState("");
   const [userFilter, setUserFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -48,9 +53,11 @@ export function AdminGovernanceTabs() {
         fetchOrgUsers(),
         fetchAuditLogs({ limit: 50 }),
       ]);
+      const current = await fetchMe();
       setOverview(ov);
       setUsers(usr);
       setLogs(aud);
+      setCurrentRole(current.user.role);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load admin governance data");
     } finally {
@@ -64,17 +71,21 @@ export function AdminGovernanceTabs() {
 
   async function handleRoleChange(userId: string, role: User["role"]) {
     setError(null);
+    setRoleUpdatingId(userId);
     try {
       const updated = await updateOrgUserRole(userId, role);
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update role");
+    } finally {
+      setRoleUpdatingId(null);
     }
   }
 
   async function handleFilterLogs(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFilteringLogs(true);
     try {
       const filtered = await fetchAuditLogs({
         action: actionFilter || undefined,
@@ -86,6 +97,8 @@ export function AdminGovernanceTabs() {
       setLogs(filtered);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to filter audit logs");
+    } finally {
+      setFilteringLogs(false);
     }
   }
 
@@ -141,14 +154,10 @@ export function AdminGovernanceTabs() {
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <ErrorBanner error={new Error(error)} />}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading admin governance metrics...</p>
+        <TableSkeleton rows={5} columns={4} />
       ) : (
         <>
           {activeTab === "overview" && overview && (
@@ -207,7 +216,7 @@ export function AdminGovernanceTabs() {
                     <CardTitle className="text-base">Source Verification Summary</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
-                    {overview.source_verification_summary.map((bucket) => (
+                    {overview.source_verification_summary.length === 0 ? <EmptyState title="No verification records" description="No source verification summary was returned." className="min-h-32" /> : overview.source_verification_summary.map((bucket) => (
                       <div key={bucket.domain} className="rounded border border-slate-200 p-3">
                         <div className="font-medium capitalize text-slate-900">
                           {bucket.domain.replace("_", " ")}
@@ -287,7 +296,7 @@ export function AdminGovernanceTabs() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
-                {users.map((u) => (
+                {users.length === 0 ? <EmptyState title="No organization users" description="No user records were returned for this organization." className="min-h-36" /> : users.map((u) => (
                   <div
                     key={u.id}
                     className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 p-3 text-sm"
@@ -300,15 +309,17 @@ export function AdminGovernanceTabs() {
                     </div>
                     <select
                       value={u.role}
+                      disabled={roleUpdatingId !== null}
                       onChange={(e) => handleRoleChange(u.id, e.target.value as User["role"])}
                       className="h-8 rounded border border-slate-300 bg-white px-2 text-xs font-medium uppercase"
                     >
-                      {ROLES.map((r) => (
+                      {ROLES.filter((role) => role !== "owner" || currentRole === "owner").map((r) => (
                         <option key={r} value={r}>
                           {r}
                         </option>
                       ))}
                     </select>
+                    {roleUpdatingId === u.id && <span className="text-xs text-muted-foreground">Saving role...</span>}
                   </div>
                 ))}
               </CardContent>
@@ -363,15 +374,15 @@ export function AdminGovernanceTabs() {
                     />
                   </div>
                   <div className="flex items-end">
-                    <Button type="submit" size="sm" className="w-full">
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      Filter Logs
+                    <Button type="submit" size="sm" className="w-full" disabled={filteringLogs}>
+                      <RefreshCw className={`h-3.5 w-3.5 ${filteringLogs ? "animate-spin" : ""}`} />
+                      {filteringLogs ? "Filtering..." : "Filter Logs"}
                     </Button>
                   </div>
                 </form>
 
                 <div className="max-h-96 space-y-2 overflow-y-auto text-xs">
-                  {logs.map((l) => (
+                  {logs.length === 0 ? <EmptyState title="No audit events found" description="There are no events matching this filter." className="min-h-32" /> : logs.map((l) => (
                     <div
                       key={l.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-2"

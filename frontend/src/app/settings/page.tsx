@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, KeyRound, Save, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CardGridSkeleton, ErrorBanner, InlineAlert } from "@/components/ui/states";
 import {
   changeMyPassword,
   fetchMe,
@@ -28,7 +28,6 @@ const REGIONS = [
 const RATE_TYPES = ["employee", "freelancer", "agency", "consulting", "enterprise"];
 
 export default function UserSettingsPage() {
-  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [fullName, setFullName] = useState("");
   const [defaultRegion, setDefaultRegion] = useState("India");
@@ -43,26 +42,29 @@ export default function UserSettingsPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const me = await fetchMe();
+      setUser(me.user);
+      setFullName(me.user.full_name);
+      setDefaultRegion(me.user.default_region || "India");
+      setDefaultCity(me.user.default_city || "");
+      setDefaultRateType(me.user.default_rate_type || "agency");
+      setLlmConsentDefault(Boolean(me.user.llm_consent_default));
+    } catch (loadError) {
+      setError(loadError);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const me = await fetchMe();
-        setUser(me.user);
-        setFullName(me.user.full_name);
-        setDefaultRegion(me.user.default_region || "India");
-        setDefaultCity(me.user.default_city || "");
-        setDefaultRateType(me.user.default_rate_type || "agency");
-        setLlmConsentDefault(Boolean(me.user.llm_consent_default));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load profile");
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [router]);
+    void loadProfile();
+  }, [loadProfile]);
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -80,7 +82,7 @@ export default function UserSettingsPage() {
       setUser(updated);
       setMessage("Profile and estimation preferences saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile");
+      setError(err);
     } finally {
       setSavingProfile(false);
     }
@@ -97,18 +99,14 @@ export default function UserSettingsPage() {
       setNewPassword("");
       setMessage("Password updated and logged in audit trail.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Password update failed");
+      setError(err);
     } finally {
       setSavingPassword(false);
     }
   }
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
-        Loading settings...
-      </div>
-    );
+    return <div className="mx-auto max-w-4xl space-y-6 px-6 py-8"><CardGridSkeleton cards={2} /></div>;
   }
 
   return (
@@ -129,16 +127,8 @@ export default function UserSettingsPage() {
           </div>
         </div>
 
-        {message && (
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            {message}
-          </div>
-        )}
-        {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {message && <InlineAlert status="success" title="Saved">{message}</InlineAlert>}
+        {error !== null && <ErrorBanner error={error} />}
 
         <Card>
           <CardHeader>

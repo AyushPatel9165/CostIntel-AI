@@ -66,7 +66,19 @@ export default function EstimateResultsPage() {
     estimate.is_partial === true ||
     estimate.missing_rates_count > 0 ||
     estimate.estimate_status?.toLowerCase() === "partial";
-  const estimateStatus = estimate.estimate_status || (partial ? "partial" : "complete");
+  const estimateStatus = partial ? "partial" : estimate.estimate_status || "complete";
+  const comparisonRows: Array<{
+    label: string;
+    key: keyof ScenarioBreakdown;
+    currency: boolean;
+  }> = [
+    { label: "Total project cost", key: "total_project_cost", currency: true },
+    { label: "Development cost", key: "development_cost", currency: true },
+    { label: "Development hours", key: "total_hours", currency: false },
+    { label: "Timeline (weeks)", key: "timeline_weeks", currency: false },
+    { label: "Monthly recurring", key: "recurring_monthly_cost", currency: true },
+    { label: "Annual cost", key: "annual_cost", currency: true },
+  ];
   const chartData = (["minimum", "expected", "premium"] as const).map((key) => {
     const s = estimate.scenarios[key];
     return {
@@ -80,7 +92,7 @@ export default function EstimateResultsPage() {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
+    <div className="py-8">
       <div className="mx-auto max-w-6xl space-y-6 px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -267,21 +279,14 @@ export default function EstimateResultsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {[
-                  ["Total project cost", "total_project_cost", true],
-                  ["Development cost", "development_cost", true],
-                  ["Development hours", "total_hours", false],
-                  ["Timeline (weeks)", "timeline_weeks", false],
-                  ["Monthly recurring", "recurring_monthly_cost", true],
-                  ["Annual cost", "annual_cost", true],
-                ].map(([label, key, isCurrency]) => (
-                  <tr key={String(key)}>
+                {comparisonRows.map(({ label, key, currency }) => (
+                  <tr key={key}>
                     <th className="py-2 pr-4 font-medium">{label}</th>
                     {(["minimum", "expected", "premium"] as const).map((scenario) => {
-                      const value = estimate.scenarios[scenario][key as keyof ScenarioBreakdown];
+                      const value = estimate.scenarios[scenario][key];
                       return (
                         <td key={scenario} className="py-2 pr-4 text-right tabular-nums">
-                          {isCurrency
+                          {currency
                             ? <CurrencyValue amount={Number(value)} currency={estimate.currency} />
                             : `${Number(value).toLocaleString()}${key === "total_hours" ? " hrs" : ""}`}
                         </td>
@@ -333,9 +338,9 @@ export default function EstimateResultsPage() {
                 >
                   Quotation Upload
                 </Link>
-                , or import verified benchmarks in{" "}
-                <Link href="/admin" className="font-medium text-slate-900 underline">
-                  Admin Data
+                ,                 or review rates in{" "}
+                <Link href="/benchmarks" className="font-medium text-slate-900 underline">
+                  Benchmarks
                 </Link>
                 .
               </p>
