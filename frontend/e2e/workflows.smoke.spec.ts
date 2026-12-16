@@ -332,6 +332,11 @@ test("public landing, registration, and sign-in", async ({ page }) => {
       name: "Know what your software or AI project should reasonably cost.",
     }),
   ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByRole("link", { name: "Create one" }).click();
