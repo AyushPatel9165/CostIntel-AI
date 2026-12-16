@@ -110,3 +110,13 @@ No paid cloud hosting is required—deploy on any Linux VM or local server with 
   - **`postcss <=8.5.22` (npm audit):** Nested inside `next` (`15.5.29`); remediating it requires a breaking major upgrade to `next@16.x`.
   - **`orjson 3.13.0` (pip-audit):** Transitive dependency with `PYSEC-2026-4403`–`4406` currently having no upstream patched release listed.
   - **`pillow>=13.0.0` & `filelock>=4.3.0`:** Require Python 3.11+ (`python:3.11-slim` in Docker installs the patched versions; local Python 3.10 `.venv` stays on `pillow 12.3.0` / `filelock 4.1.0`).
+
+
+## Vendor Quotation Kit & Quote-to-Rates Pipeline
+- **Standardized RFQ Kit**: [docs/VENDOR_QUOTATION_KIT.md](docs/VENDOR_QUOTATION_KIT.md) provides a 13-role standard brief (*AI Customer Support Automation Platform*), English + Hinglish vendor outreach templates, a quote response checklist, and explicit benchmarking consent text.
+- **CSV Template**: `backend/data/templates/vendor_quote_rates.csv` (`agency_rates`-compatible schema with `quote_reference` and `consent_flag`).
+- **Staging & 3-Vendor Aggregation Rule**:
+  1. Consented vendor quotes (`consent_flag=true`) are staged into `vendor_quote_rate_staging` with SHA-256 `vendor_fingerprint` (raw vendor names are never exposed in benchmarks).
+  2. Admins review and approve/reject staged rows in **Admin (`/admin`)** (`POST /api/v1/admin/vendor-quote-staging/review`).
+  3. A `(role_code, region, city, rate_type, currency)` bucket is published to `regional_rates` (using median, min, max, and sample count) **only when >= 3 distinct vendors** are approved; `< 3` vendors returns `insufficient_data` and retains `DEMO` placeholders.
+- **Automated Data Refresh**: `backend/scripts/refresh_market_data.py` (and Admin `/admin` refresh controls) updates ECB exchange rates and Azure/AWS cloud pricing.
