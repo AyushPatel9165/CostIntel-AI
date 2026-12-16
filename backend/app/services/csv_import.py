@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -78,6 +78,20 @@ class _BaseRateCsvRow(BaseModel):
             raise ValueError(f"Unsupported currency '{c}'")
         return c
 
+    @field_validator("source_url")
+    @classmethod
+    def _source_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or cleaned.lower() in {"none", "na", "n/a", "null", "-"}:
+            raise ValueError("source_url is required and cannot be empty or placeholder")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _require_source_when_non_demo(self) -> "_BaseRateCsvRow":
+        if not self.is_demo and not self.source_url.lower().startswith(("http://", "https://")):
+            raise ValueError("is_demo=False requires a valid http:// or https:// source_url")
+        return self
+
     @field_validator("verification_status")
     @classmethod
     def _verif(cls, v: str) -> str:
@@ -129,6 +143,20 @@ class CloudPricingRow(BaseModel):
             raise ValueError(f"Unsupported currency '{c}'")
         return c
 
+    @field_validator("source_url")
+    @classmethod
+    def _source_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or cleaned.lower() in {"none", "na", "n/a", "null", "-"}:
+            raise ValueError("source_url is required and cannot be empty or placeholder")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _require_source_when_non_demo(self) -> "_BaseRateCsvRow":
+        if not self.is_demo and not self.source_url.lower().startswith(("http://", "https://")):
+            raise ValueError("is_demo=False requires a valid http:// or https:// source_url")
+        return self
+
     @field_validator("verification_status")
     @classmethod
     def _verif(cls, v: str) -> str:
@@ -160,6 +188,20 @@ class LlmApiPricingRow(BaseModel):
         if c not in SUPPORTED_CURRENCIES:
             raise ValueError(f"Unsupported currency '{c}'")
         return c
+
+    @field_validator("source_url")
+    @classmethod
+    def _source_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or cleaned.lower() in {"none", "na", "n/a", "null", "-"}:
+            raise ValueError("source_url is required and cannot be empty or placeholder")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _require_source_when_non_demo(self) -> "_BaseRateCsvRow":
+        if not self.is_demo and not self.source_url.lower().startswith(("http://", "https://")):
+            raise ValueError("is_demo=False requires a valid http:// or https:// source_url")
+        return self
 
     @field_validator("verification_status")
     @classmethod
