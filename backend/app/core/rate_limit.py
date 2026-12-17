@@ -45,3 +45,4 @@ login_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60.0, l
 register_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60.0, label="register")
 upload_limiter = SlidingWindowRateLimiter(max_requests=15, window_seconds=60.0, label="upload")
 chat_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60.0, label="chat")
+knowledge_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60.0, label="knowledge")

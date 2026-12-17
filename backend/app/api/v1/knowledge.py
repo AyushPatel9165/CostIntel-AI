@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
+from app.core.rate_limit import knowledge_limiter
 from app.models.knowledge import KnowledgeDocument
 from app.models.project import Project
 from app.models.user import User, UserRole
@@ -51,6 +52,7 @@ async def upload_or_create_knowledge_document(
     current_user: User = Depends(ADMIN_GUARD),
     db: Session = Depends(get_db),
 ) -> KnowledgeDocumentResponse:
+    knowledge_limiter.check(str(current_user.id))
     if visibility not in {"global", "org_private"}:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -109,6 +111,7 @@ def reindex_knowledge_document(
     current_user: User = Depends(ADMIN_GUARD),
     db: Session = Depends(get_db),
 ) -> KnowledgeDocumentResponse:
+    knowledge_limiter.check(str(current_user.id))
     doc = db.scalar(
         select(KnowledgeDocument).where(
             KnowledgeDocument.id == doc_id,
@@ -126,6 +129,7 @@ def reindex_knowledge_document(
 
 @router.delete("/admin/knowledge/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_knowledge_document(
+    request: Request,
     doc_id: UUID,
     current_user: User = Depends(ADMIN_GUARD),
     db: Session = Depends(get_db),
@@ -141,6 +145,16 @@ def remove_knowledge_document(
     )
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    record_audit_log(
+        db,
+        action="admin.knowledge_delete",
+        resource_type="knowledge_document",
+        resource_id=str(doc_id),
+        organization_id=current_user.organization_id,
+        user_id=current_user.id,
+        details={"title": doc.title, "visibility": doc.visibility},
+        request=request,
+    )
     delete_knowledge_document(db, doc=doc)
 
 
@@ -171,6 +185,7 @@ def search_knowledge_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> KnowledgeSearchResponse:
+    knowledge_limiter.check(str(current_user.id))
     resp = search_knowledge(
         db,
         query=payload.query,
