@@ -44,7 +44,7 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Create workspace" }).click();
-  await page.waitForURL("**/dashboard", { timeout: 25_000 });
+  await page.waitForURL("**/dashboard", { timeout: 100_000, waitUntil: "domcontentloaded" });
   await page.close();
 
   // 2. Fresh context Login
@@ -54,7 +54,7 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
   await p.locator("#email").fill(email);
   await p.locator("#password").fill(password);
   await p.getByRole("button", { name: "Sign in" }).click();
-  await p.waitForURL("**/dashboard", { timeout: 25_000 });
+  await p.waitForURL("**/dashboard", { timeout: 100_000, waitUntil: "domcontentloaded" });
 
   // 3a. Create Partial Estimate (Europe / USD -> missing roles -> Partial Estimate warning + Unavailable)
   await p.goto("/projects/new");

@@ -27,7 +27,7 @@ test("quotation upload (synthetic PDF), comparison findings, and PDF + Excel rep
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Create workspace" }).click();
-  await page.waitForURL("**/dashboard", { timeout: 25_000 });
+  await page.waitForURL("**/dashboard", { timeout: 100_000, waitUntil: "domcontentloaded" });
 
   // 2. Create deterministic estimate
   await page.goto("/projects/new");

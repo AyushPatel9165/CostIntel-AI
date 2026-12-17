@@ -496,8 +496,8 @@ The application seeds explicit `DEMO` placeholders when real market data is miss
 
 | Dataset / Component | Status | Notes |
 |---|---|---|
-| `exchange_rates` (ECB) | **Sourced / Verified** | Timestamped FX conversion rates (`INR`, `USD`, `GBP`, `EUR`, `AED`, `CAD`, `AUD`) |
-| `cloud_pricing` (AWS / Azure) | **Sourced / Verified** | Public compute, storage, and bandwidth baseline rows |
+| `exchange_rates` (ECB) | **Sourced / Verified** | Timestamped FX conversion rates (`INR`, `USD`, `GBP`, `EUR`, `CAD`, `AUD`; `AED` missing) |
+| `cloud_pricing` (AWS / Azure) | **Sourced / Verified** | Public compute, storage, and bandwidth baseline rows (Azure 76 staged, AWS 21 staged — NO DB import for AWS) |
 | India `employee` rates (7 roles) | **Sourced (ODbL)** | Country-level `backend_dev`, `data_engineer`, `devops_engineer`, `frontend_dev`, `fullstack_dev`, `ml_engineer`, `solution_architect` from Stack Overflow Developer Survey |
 | `tax_rate_india_gst` | **Verified** | Statutory 18% GST in `estimation_config` |
 | `llm_api_pricing` | **Unverified** | `gemini-2.5-flash`, `gemini-2.5-pro`, `gpt-4o-mini`, `o3-mini` remain `unverified` pending direct official pricing page verification |

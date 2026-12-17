@@ -82,11 +82,41 @@ def _constant_llm_override(response_text: str) -> Callable[[str, Dict[str, Any]]
     return override
 
 
+def _only_upstream_failed_cases(
+    cases: List[Dict[str, Any]],
+    report_path: Path,
+) -> List[Dict[str, Any]]:
+    if not report_path.is_file():
+        raise FileNotFoundError(
+            "Run a full --live-gemini evaluation before --only-upstream-failed."
+        )
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if not isinstance(report, dict):
+        raise ValueError("The previous evaluation report is not a JSON object.")
+    if report.get("mode") != "live_gemini":
+        raise ValueError("The previous evaluation report is not from live Gemini mode.")
+
+    results = report.get("results")
+    if not isinstance(results, list):
+        raise ValueError("The previous evaluation report has no results list.")
+
+    failed_ids: set[str] = set()
+    for result in results:
+        if not isinstance(result, dict) or not isinstance(result.get("id"), str):
+            raise ValueError("The previous evaluation report contains an invalid result.")
+        if result.get("status") == "upstream_unavailable":
+            failed_ids.add(result["id"])
+    return [case for case in cases if case.get("id") in failed_ids]
+
+
 def run_eval_suite(*, live_gemini: bool = False, only_upstream_failed: bool = False) -> Dict[str, Any]:
     if live_gemini and get_gemini_text_provider() is None:
         raise RuntimeError(
             "Live Gemini evaluation requires GEMINI_API_KEY in the backend .env."
         )
+    if only_upstream_failed and not live_gemini:
+        raise ValueError("--only-upstream-failed requires --live-gemini.")
 
     engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
     Base.metadata.create_all(bind=engine)
@@ -94,7 +124,7 @@ def run_eval_suite(*, live_gemini: bool = False, only_upstream_failed: bool = Fa
 
     cases: List[Dict[str, Any]] = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     if only_upstream_failed:
-        cases = [c for c in cases if c["id"] in {"E17", "E20", "E21", "E22", "E23", "E26", "E27", "E28", "E29"}]
+        cases = _only_upstream_failed_cases(cases, EVALS_DIR / "report.json")
     results: List[Dict[str, Any]] = []
 
     with SessionLocal() as db:

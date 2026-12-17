@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -25,7 +27,7 @@ from app.llm.provider import GeminiTextProvider, GeminiTextResponse
 from app.services.quotation_extractor import extract_quotation_fields
 from app.chatbot.tools import tool_analyze_requirements
 from app.core.config import get_settings
-from evals.run import run_eval_suite
+from evals.run import _only_upstream_failed_cases, run_eval_suite
 
 
 def test_prompt_injection_detector_handles_raw_and_filtered_text() -> None:
@@ -398,3 +400,33 @@ def test_eval_harness_passes_with_zero_unsupported_numbers() -> None:
     assert summary["retrieval_hit_rate"] == 1.0
     assert summary["grounded_retrieval_rate"] == 1.0
     assert summary["threshold_failures"] == []
+
+
+def test_only_upstream_failed_uses_previous_live_report(tmp_path) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "mode": "live_gemini",
+                "results": [
+                    {"id": "E13", "status": "upstream_unavailable"},
+                    {"id": "E16", "status": "passed"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cases = [{"id": "E13"}, {"id": "E16"}, {"id": "E33"}]
+
+    assert _only_upstream_failed_cases(cases, report_path) == [{"id": "E13"}]
+
+
+def test_only_upstream_failed_rejects_mock_report(tmp_path) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(
+        json.dumps({"mode": "mock_deterministic", "results": []}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="not from live Gemini mode"):
+        _only_upstream_failed_cases([], report_path)
