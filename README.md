@@ -435,7 +435,20 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest -v
 ```
 
-The suite includes authentication, RBAC, organization isolation, costing, quotation, company, pricing, chatbot, RAG and reports coverage.
+The suite includes authentication, RBAC, organization isolation, costing, quotation, company, pricing, collectors, chatbot, RAG, ML guards, and reports coverage.
+
+### Chatbot Evaluation Harness (`backend/evals/`)
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m evals.run
+# Opt-in live Gemini evaluation (requires GEMINI_API_KEY and LLM_PROVIDER=gemini in .env):
+..\.venv\Scripts\python.exe -m evals.run --live-gemini
+```
+
+### Official Data Collectors
+
+Policy-checked collectors (`backend/app/collectors/`) enforce `robots.txt` checks, a 2-second minimum request gap, `CostIntelAICollector/1.0` User-Agent, and a strict host blocklist (no scraping of AmbitionBox, Naukri, Glassdoor, Indeed, LinkedIn, Clutch, Upwork, Fiverr, or GoodFirms). Admins can trigger dry-run or commit runs from `/admin` (`Official Data Collectors`).
 
 ### Frontend production build
 
