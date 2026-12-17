@@ -229,6 +229,8 @@ node_modules/
 # Runtime uploads
 backend/data/private_uploads/
 backend/data/uploads/imports/
+backend/data/raw/
+backend/data/staging/
 
 # Private runtime reports and generated TypeScript build cache
 backend/storage/
