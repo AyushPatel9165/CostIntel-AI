@@ -202,11 +202,18 @@ export function AdminGovernanceTabs() {
                     ML Models Status
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="text-sm text-slate-700">
-                  <span className="mr-2 rounded bg-slate-200 px-2 py-0.5 text-xs font-semibold uppercase text-slate-800">
-                    {overview.ml_models_status.status}
-                  </span>
-                  {overview.ml_models_status.message}
+                <CardContent className="space-y-2 text-sm text-slate-700">
+                  <div>
+                    <span className="mr-2 rounded bg-slate-200 px-2 py-0.5 text-xs font-semibold uppercase text-slate-800">
+                      {overview.ml_models_status.status}
+                    </span>
+                    {overview.ml_models_status.message}
+                  </div>
+                  <div className="text-xs text-slate-600 tabular-nums">
+                    Non-demo records:{" "}
+                    <strong>{overview.ml_models_status.non_demo_records_count ?? 0}</strong> /{" "}
+                    {overview.ml_models_status.target_records ?? 500} (insufficient data target 500)
+                  </div>
                 </CardContent>
               </Card>
 

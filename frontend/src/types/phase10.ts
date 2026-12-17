@@ -139,5 +139,7 @@ export interface AdminOverviewResponse {
     status: string;
     message: string;
     models: string[];
+    non_demo_records_count?: number;
+    target_records?: number;
   };
 }

@@ -24,6 +24,8 @@ class MlModelsStatus(BaseModel):
     status: str
     message: str
     models: List[str]
+    non_demo_records_count: int = 0
+    target_records: int = 500
 
 
 class AdminCounts(BaseModel):

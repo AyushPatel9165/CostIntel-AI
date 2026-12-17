@@ -10,8 +10,9 @@ from app.api.deps import require_roles
 from app.core.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.company import Company, CompanyVerification
-from app.models.costing import PricingSource, RegionalRate
+from app.models.costing import CostEstimate, PricingSource, RegionalRate
 from app.models.knowledge import KnowledgeDocument
+from app.models.ml import MLModelVersion
 from app.models.pricing_data import DatasetInventory, ExchangeRate
 from app.models.user import User, UserRole
 from app.schemas.admin import (
@@ -44,17 +45,39 @@ def get_chat_telemetry_summary(
     latencies: List[float] = []
     guard_triggers = 0
     fallback_count = 0
+    error_count = 0
     by_provider: Dict[str, int] = defaultdict(int)
+    token_usage = {
+        "prompt_token_count": 0,
+        "candidates_token_count": 0,
+        "total_token_count": 0,
+    }
     for row in logs:
         d = row.details if isinstance(row.details, dict) else {}
         if "latency_ms" in d:
             latencies.append(float(d["latency_ms"]))
-        if d.get("number_guard_triggered") or d.get("accusation_guard_triggered"):
-            guard_triggers += 1
+        guard_triggers += sum(
+            bool(d.get(key))
+            for key in (
+                "number_guard_triggered",
+                "injection_guard_triggered",
+                "accusation_guard_triggered",
+                "unsafe_output_blocked",
+            )
+        )
+        guard_triggers += len(d.get("masked_pii_types") or [])
         if d.get("fallback_used"):
             fallback_count += 1
+        if d.get("provider_error") or d.get("turn_error"):
+            error_count += 1
         prov = str(d.get("provider") or "unknown")
         by_provider[prov] += 1
+        reported_usage = d.get("token_usage")
+        if d.get("token_usage_source") == "provider" and isinstance(reported_usage, dict):
+            for key in token_usage:
+                value = reported_usage.get(key)
+                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                    token_usage[key] += value
     avg_latency = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
     return {
         "organization_id": str(current_user.organization_id),
@@ -62,6 +85,10 @@ def get_chat_telemetry_summary(
         "avg_latency_ms": avg_latency,
         "guard_trigger_count": guard_triggers,
         "fallback_count": fallback_count,
+        "fallback_rate": round(fallback_count / total, 4) if total else 0.0,
+        "error_count": error_count,
+        "error_rate": round(error_count / total, 4) if total else 0.0,
+        "token_usage": token_usage,
         "by_provider": dict(by_provider),
     }
 
@@ -182,14 +209,37 @@ def get_admin_overview(
         VerificationSummaryBucket(domain="knowledge_documents", counts=dict(knowledge_status_counts)),
     ]
 
-    ml_status = MlModelsStatus(
-        status="not_trained",
-        message=(
-            "No ML models trained — insufficient validated historical project cost data "
-            "(Phase 9 skipped; all estimates use the deterministic engine)."
-        ),
-        models=[],
+    non_demo_count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(CostEstimate)
+            .where(CostEstimate.uses_demo_rates.is_(False))
+        )
+        or 0
     )
+    active_models = db.scalars(
+        select(MLModelVersion).where(MLModelVersion.status == "active")
+    ).all()
+    if active_models and non_demo_count >= 500:
+        ml_status = MlModelsStatus(
+            status="active_advisory",
+            message=f"{len(active_models)} advisory ML model(s) registered ({non_demo_count}/500+ non-demo records). Never overrides deterministic engine.",
+            models=[f"{m.model_name}:{m.version}" for m in active_models],
+            non_demo_records_count=non_demo_count,
+            target_records=500,
+        )
+    else:
+        ml_status = MlModelsStatus(
+            status="not_trained",
+            message=(
+                f"No ML models trained — insufficient data (target 500). "
+                f"Non-demo records available: {non_demo_count}/500 "
+                "(all estimates use the deterministic engine)."
+            ),
+            models=[],
+            non_demo_records_count=non_demo_count,
+            target_records=500,
+        )
 
     return AdminOverviewResponse(
         counts=counts,

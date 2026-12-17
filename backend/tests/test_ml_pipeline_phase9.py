@@ -131,3 +131,23 @@ def test_ml_suggestion_never_overrides_deterministic_estimate(
     )
     assert "ML suggestion" in state["final_response"]
     assert "never overrides deterministic" in state["final_response"]
+
+
+def test_admin_overview_reports_non_demo_ml_readiness_count(client) -> None:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"ml-admin-{uuid.uuid4().hex[:6]}@example.com",
+            "password": "ml-admin-password-123",
+            "full_name": "ML Admin",
+            "organization_name": "ML Readiness Org",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    res = client.get("/api/v1/admin/overview", headers=headers)
+    assert res.status_code == 200
+    ml_status = res.json()["ml_models_status"]
+    assert ml_status["target_records"] == 500
+    assert ml_status["non_demo_records_count"] == 0
+    assert "insufficient data (target 500)" in ml_status["message"]
