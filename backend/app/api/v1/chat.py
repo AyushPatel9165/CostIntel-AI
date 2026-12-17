@@ -1,4 +1,5 @@
 import json
+import re
 from typing import List
 from uuid import UUID
 
@@ -150,12 +151,28 @@ def send_message(
             )
         )
 
+    prior_msgs = db.scalars(
+        select(ChatMessage)
+        .where(
+            ChatMessage.conversation_id == conv.id,
+            ChatMessage.id != user_msg.id,
+        )
+        .order_by(ChatMessage.created_at.desc())
+        .limit(4)
+    ).all()
+    summary_parts = [
+        f"{m.role}: {re.sub(r'[0-9]+', '#', (m.content or '')[:120])}"
+        for m in reversed(prior_msgs)
+    ]
+    conv_summary = " | ".join(summary_parts)
+
     state = run_consultant_graph(
         db,
         user=current_user,
         project=project,
         user_message=payload.content.strip(),
         llm_consent=conv.llm_consent_given,
+        conversation_summary=conv_summary,
     )
 
     assistant_msg = ChatMessage(
@@ -169,6 +186,15 @@ def send_message(
         cards=state["cards"],
     )
     db.add(assistant_msg)
+    record_audit_log(
+        db,
+        action="chat.turn_telemetry",
+        resource_type="conversation",
+        resource_id=str(conv.id),
+        organization_id=current_user.organization_id,
+        user_id=current_user.id,
+        details=state.get("telemetry", {}),
+    )
     db.commit()
     db.refresh(assistant_msg)
 

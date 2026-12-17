@@ -23,6 +23,9 @@ jobs:
         env:
           PYTHONPATH: backend
         run: pytest backend/tests -v
+      - name: Run chatbot evaluation harness (mock mode)
+        working-directory: backend
+        run: python -m evals.run
       - name: Run pip-audit
         run: pip-audit
 

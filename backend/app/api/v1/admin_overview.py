@@ -25,6 +25,47 @@ from app.schemas.admin import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+@router.get("/chat-telemetry", response_model=dict)
+def get_chat_telemetry_summary(
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Org-wise chatbot observability summary (latency, provider, guard triggers, fallback)."""
+    logs = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.organization_id == current_user.organization_id,
+            AuditLog.action == "chat.turn_telemetry",
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(500)
+    ).all()
+    total = len(logs)
+    latencies: List[float] = []
+    guard_triggers = 0
+    fallback_count = 0
+    by_provider: Dict[str, int] = defaultdict(int)
+    for row in logs:
+        d = row.details if isinstance(row.details, dict) else {}
+        if "latency_ms" in d:
+            latencies.append(float(d["latency_ms"]))
+        if d.get("number_guard_triggered") or d.get("accusation_guard_triggered"):
+            guard_triggers += 1
+        if d.get("fallback_used"):
+            fallback_count += 1
+        prov = str(d.get("provider") or "unknown")
+        by_provider[prov] += 1
+    avg_latency = round(sum(latencies) / len(latencies), 2) if latencies else 0.0
+    return {
+        "organization_id": str(current_user.organization_id),
+        "total_turns": total,
+        "avg_latency_ms": avg_latency,
+        "guard_trigger_count": guard_triggers,
+        "fallback_count": fallback_count,
+        "by_provider": dict(by_provider),
+    }
+
+
 def _freshness_label(age_days: int) -> str:
     if age_days <= 30:
         return "fresh"

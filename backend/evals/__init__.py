@@ -1,0 +1,1 @@
+"""Lightweight evaluation harness for CostIntel AI chatbot (Step 5c)."""

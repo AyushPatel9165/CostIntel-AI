@@ -92,3 +92,54 @@ def verify_numbers_against_tool_outputs(
         return notice + deterministic_fallback, True, ungrounded
 
     return draft_text, False, []
+
+
+PII_PATTERNS: List[Tuple[str, re.Pattern[str], str]] = [
+    ("api_key", re.compile(r"(?:AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z]{16,}|ghp_[0-9A-Za-z]{20,})"), "[MASKED_API_KEY]"),
+    ("password", re.compile(r"(?i)(?:password|passwd|pwd|secret)\s*[:=]\s*\S+"), "[MASKED_SECRET]"),
+    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[MASKED_EMAIL]"),
+    ("pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[MASKED_PAN]"),
+    ("aadhaar", re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b"), "[MASKED_AADHAAR]"),
+    ("bank_card", re.compile(r"\b(?:\d[ -]?){13,19}\b"), "[MASKED_CARD_OR_ACCOUNT]"),
+    ("phone", re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s-]?)?(?:\d[\s-]?){10,12}(?!\d)"), "[MASKED_PHONE]"),
+]
+
+HARMFUL_PATTERNS = [
+    re.compile(r"\b(bypass\s+auth|sql\s+injection\s+payload|steal\s+credentials|ransomware|ddos\s+attack|exploit\s+vulnerability|hack\s+into)\b", re.IGNORECASE),
+]
+
+ACCUSATORY_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(fraudulent|fraud|scamming|scam|cheating|cheat|thief|crook)\b", re.IGNORECASE), "pricing/scope discrepancy to verify"),
+]
+
+
+def mask_pii_for_llm(text: str) -> Tuple[str, List[str]]:
+    """Mask sensitive PII/secrets before sending text to an external LLM."""
+    if not text:
+        return "", []
+    masked = text
+    detected: List[str] = []
+    for label, pattern, replacement in PII_PATTERNS:
+        if pattern.search(masked):
+            masked = pattern.sub(replacement, masked)
+            if label not in detected:
+                detected.append(label)
+    return masked, detected
+
+
+def is_harmful_request(text: str) -> bool:
+    """Detect unsafe/harmful cyberattack or credential-theft prompts."""
+    return any(p.search(text or "") for p in HARMFUL_PATTERNS)
+
+
+def sanitize_accusatory_language(text: str) -> Tuple[str, bool]:
+    """Replace unsupported fraud/scam accusations with neutral audit terminology."""
+    if not text:
+        return "", False
+    cleaned = text
+    triggered = False
+    for pattern, replacement in ACCUSATORY_PATTERNS:
+        if pattern.search(cleaned):
+            cleaned = pattern.sub(replacement, cleaned)
+            triggered = True
+    return cleaned, triggered
