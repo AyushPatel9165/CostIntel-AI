@@ -547,12 +547,14 @@ def process_csv_import(
         # Register dataset inventory entry for lineage
         first = parsed_rows[0]
         ds_name = f"{template_type}:{filename}:{str(batch.id)[:8]}"
+        raw_license = getattr(first, "license", None) or "Imported CSV"
+        license_truncated = raw_license[:120] if raw_license else "Imported CSV"
         db.add(
             DatasetInventory(
                 name=ds_name,
                 dataset_type=template_type,
                 source_url=getattr(first, "source_url", None),
-                license=getattr(first, "license", None) or "Imported CSV",
+                license=license_truncated,
                 region=getattr(first, "region", "Global"),
                 currency=getattr(first, "currency", getattr(first, "base_currency", "INR")),
                 collection_date=getattr(first, "collection_date", date.today()),
