@@ -1,5 +1,6 @@
 import time
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
@@ -37,12 +38,14 @@ class OfficialSourceClient:
         raw_directory: Path,
         transport: httpx.BaseTransport | None = None,
         sleep_fn=time.sleep,
+        monotonic_fn=time.monotonic,
         min_gap_seconds: float = MIN_REQUEST_GAP_SECONDS,
         user_agent: str = USER_AGENT,
     ) -> None:
         self.allowed_hosts = allowed_hosts
         self.raw_directory = raw_directory
         self.sleep_fn = sleep_fn
+        self.monotonic_fn: Callable[[], float] = monotonic_fn
         self.min_gap_seconds = min_gap_seconds
         self.user_agent = user_agent
         self._last_request_at: dict[str, float] = {}
@@ -75,13 +78,13 @@ class OfficialSourceClient:
         return host
 
     def _wait_for_host(self, host: str, crawl_delay: float = 0.0) -> None:
-        now = time.monotonic()
+        now = self.monotonic_fn()
         last = self._last_request_at.get(host)
         if last is not None:
             wait = max(self.min_gap_seconds, crawl_delay) - (now - last)
             if wait > 0:
                 self.sleep_fn(wait)
-        self._last_request_at[host] = time.monotonic()
+        self._last_request_at[host] = self.monotonic_fn()
 
     def _check_robots(
         self,
