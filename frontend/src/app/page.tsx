@@ -122,7 +122,7 @@ export default function HomePage() {
           className={`h-full w-full object-cover object-center transition-all duration-500 ${
             isDark
               ? "scale-100 brightness-95 saturate-110"
-              : "scale-105 brightness-125 contrast-95 saturate-90"
+              : "scale-105 brightness-110 contrast-105 saturate-100"
           }`}
         />
 
@@ -131,7 +131,7 @@ export default function HomePage() {
           className={`absolute inset-0 transition-colors duration-500 ${
             isDark
               ? "bg-gradient-to-b from-[#040914]/65 via-[#040914]/45 to-[#040914]/85"
-              : "bg-gradient-to-b from-white/85 via-sky-50/80 to-slate-100/90"
+              : "bg-gradient-to-b from-white/40 via-sky-50/30 to-slate-100/50"
           }`}
         />
       </div>
