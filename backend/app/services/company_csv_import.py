@@ -153,6 +153,15 @@ def process_company_csv_import(
         cleaned = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
         if cleaned.get("years_experience") == "":
             cleaned["years_experience"] = None
+        if any(str(val).strip().upper() == "EXAMPLE_ROW" for val in cleaned.values() if val is not None):
+            row_errors.append(
+                {
+                    "row_number": idx,
+                    "field": "EXAMPLE_ROW",
+                    "error": "Template EXAMPLE_ROW placeholder cannot be imported",
+                }
+            )
+            continue
         try:
             validated = row_model.model_validate(cleaned)
         except ValidationError as exc:

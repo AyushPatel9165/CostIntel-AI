@@ -296,3 +296,51 @@ def test_example_row_placeholder_rejected_in_csv_import(db_session: Session) -> 
     assert batch.invalid_rows == 1
     assert batch.valid_rows == 0
     assert any("EXAMPLE_ROW" in err["error"] for err in batch.row_errors)
+
+
+def test_company_templates_exist_and_reject_example_row(db_session: Session) -> None:
+    from app.services.company_csv_import import process_company_csv_import
+
+    tpl_dir = Path(__file__).resolve().parent.parent / "data" / "templates"
+    for name in (
+        "companies.csv",
+        "company_services.csv",
+        "company_portfolio.csv",
+        "historical_project_actuals.csv",
+        "vendor_quotations_dataset.csv",
+        "README.md",
+    ):
+        assert (tpl_dir / name).exists(), f"Missing template {name}"
+
+    org = Organization(name="Tpl Org", slug=f"tpl-org-{uuid.uuid4().hex[:6]}")
+    db_session.add(org)
+    db_session.flush()
+    user = User(
+        email=f"tpl-admin-{uuid.uuid4().hex[:6]}@example.com",
+        hashed_password="hashed",
+        full_name="Tpl Admin",
+        role=UserRole.ADMIN,
+        organization_id=org.id,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    for tpl_type, fname in (
+        ("companies", "companies.csv"),
+        ("company_services", "company_services.csv"),
+        ("company_portfolio", "company_portfolio.csv"),
+    ):
+        raw = (tpl_dir / fname).read_bytes()
+        batch = process_company_csv_import(
+            db_session,
+            template_type=tpl_type,
+            filename=fname,
+            raw_bytes=raw,
+            organization_id=org.id,
+            user_id=user.id,
+            dry_run=True,
+        )
+        assert batch.valid_rows == 0
+        assert batch.invalid_rows == 2
+        assert all("EXAMPLE_ROW" in err["error"] for err in batch.row_errors)

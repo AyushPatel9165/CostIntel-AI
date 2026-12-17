@@ -1,0 +1,3 @@
+project_reference,category,region,city,year,actual_hours,actual_cost,currency,anonymized_flag,consent_flag,source_name,collection_date
+EXAMPLE_ROW,SaaS Development,India,Bengaluru,2026,480,960000,INR,true,true,Completed Client Retrospective,2026-12-17
+EXAMPLE_ROW,AI & Automation,India,Mumbai,2026,620,1488000,INR,true,true,Consented Delivery Actuals,2026-12-17

@@ -1,0 +1,3 @@
+company_name,title,item_type,industry,technologies,summary,source_url,retrieved_at,provenance_status
+EXAMPLE_ROW,B2B Procurement Analytics Portal,case_study,FinTech,Next.js;FastAPI;PostgreSQL,Public case study for multi-tenant analytics dashboard,https://example.com/case-1,2026-12-17,self_reported
+EXAMPLE_ROW,Automated Invoice Intake Pipeline,portfolio,Logistics,Python;OCR;Docker,Public portfolio summary for document processing workflow,https://example.org/work-2,2026-12-17,third_party

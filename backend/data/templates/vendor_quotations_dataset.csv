@@ -1,0 +1,3 @@
+quote_reference,category,region,city,rate_type,role_code,quoted_hours,hourly_rate,total_quoted_amount,currency,consent_flag,anonymized_flag,source_name,collection_date
+EXAMPLE_ROW,AI & Automation,India,Bengaluru,agency,backend_dev,160,2500,400000,INR,true,true,Authorized Vendor Quotation,2026-12-17
+EXAMPLE_ROW,SaaS Development,India,Hyderabad,agency,qa_engineer,80,1500,120000,INR,true,true,Authorized Vendor Quotation,2026-12-17

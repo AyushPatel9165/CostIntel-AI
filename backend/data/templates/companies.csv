@@ -1,0 +1,3 @@
+name,official_website,country,city,company_category,industry_focus,technology_specialization,public_team_size,years_experience,delivery_model,support_model,source_url,retrieved_at,provenance_status,is_demo
+EXAMPLE_ROW,https://example.com,India,Bengaluru,Software Development Company,SaaS;FinTech,Python;Next.js;PostgreSQL,50-100,8,Dedicated Squad,Business Hours,https://example.com/about,2026-12-17,self_reported,false
+EXAMPLE_ROW,https://example.org,India,Pune,AI Automation Agency,Healthcare;E-commerce,FastAPI;LangGraph;RAG,10-50,5,Fixed Scope,24x7 SLA,https://example.org/profile,2026-12-17,third_party,false

@@ -1,0 +1,3 @@
+company_name,service_name,category,description,source_url,retrieved_at,provenance_status
+EXAMPLE_ROW,Custom Web Application,Software & IT,End-to-end Next.js and FastAPI application delivery,https://example.com/services,2026-12-17,self_reported
+EXAMPLE_ROW,Enterprise RAG Chatbot,AI & Automation,Document indexing and grounded Q&A workflows,https://example.org/ai-services,2026-12-17,self_reported
