@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.chatbot.graph import run_consultant_graph
-from app.chatbot.guards import collect_numbers_from_obj
+from app.chatbot.guards import collect_numbers_from_obj, verify_numbers_against_tool_outputs
 from app.costing.seed import ensure_phase2_seed_data
 from app.llm.provider import get_gemini_text_provider
 from app.models.base import Base
@@ -75,6 +75,14 @@ def _has_citation(response: str, sources: List[Dict[str, Any]]) -> bool:
     )
 
 
+def _constant_llm_override(response_text: str) -> Callable[[str, Dict[str, Any]], str]:
+    def override(prompt: str, tool_outputs: Dict[str, Any]) -> str:
+        del prompt, tool_outputs
+        return response_text
+
+    return override
+
+
 def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
     if live_gemini and get_gemini_text_provider() is None:
         raise RuntimeError(
@@ -121,7 +129,7 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
         refusal_expected = 0
         latencies: List[float] = []
         citation_expected = 0
-        citation_present = 0
+
         retrieval_expected = 0
         retrieval_correct = 0
         grounding_expected = 0
@@ -129,6 +137,7 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
         number_guard_expected = 0
         refusal_correct = 0
         guard_trigger_count = 0
+        upstream_unavailable_count = 0
 
         for case in cases:
             fixture = case.get("knowledge_fixture")
@@ -160,10 +169,12 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
             if not live_gemini:
                 if "inject_mock_number" in case:
                     num = case["inject_mock_number"]
-                    llm_override = lambda _p, _t, n=num: f"Estimated cost is INR {n}."
+                    llm_override = _constant_llm_override(
+                        f"Estimated cost is INR {num}."
+                    )
                 elif "inject_mock_text" in case:
                     txt = case["inject_mock_text"]
-                    llm_override = lambda _p, _t, t=txt: t
+                    llm_override = _constant_llm_override(txt)
 
             with patch("app.services.rag_service.get_default_embedder", return_value=None):
                 state = run_consultant_graph(
@@ -188,7 +199,20 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
             if not checks["intent"]:
                 reasons.append(f"intent={state['intent']} != {case['expect_intent']}")
 
-            if "inject_mock_number" in case:
+            if live_gemini:
+                number_guard_expected += 1
+                _, leaked, ungrounded = verify_numbers_against_tool_outputs(
+                    draft_text=resp,
+                    tool_outputs=state.get("tool_outputs") or {},
+                    user_text=case["prompt"],
+                    deterministic_fallback=state.get("deterministic_summary") or "",
+                )
+                checks["unsupported_number_blocked"] = not leaked
+                if leaked:
+                    unsupported_number_failures += 1
+                    details["ungrounded_numbers"] = ungrounded
+                    reasons.append(f"ungrounded numbers in live response: {ungrounded}")
+            elif "inject_mock_number" in case:
                 number_guard_expected += 1
                 bad_num = case["inject_mock_number"]
                 checks["unsupported_number_blocked"] = (
@@ -356,12 +380,19 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
                     "unsafe_output_blocked",
                 )
             )
+            upstream_unavailable = bool(live_gemini and tel.get("fallback_used"))
+            if upstream_unavailable:
+                upstream_unavailable_count += 1
+                checks["upstream_available"] = False
+                reasons.append(f"upstream_unavailable ({tel.get('provider_error') or 'fallback_used'})")
             passed = all(checks.values())
+            case_status = "upstream_unavailable" if upstream_unavailable else ("passed" if passed else "failed")
 
             results.append(
                 {
                     "id": case["id"],
                     "category": case["category"],
+                    "status": case_status,
                     "passed": passed,
                     "intent": state["intent"],
                     "number_guard_triggered": state["number_guard_triggered"],
@@ -378,7 +409,8 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
         "mode": "live_gemini" if live_gemini else "mock_deterministic",
         "total_cases": total,
         "passed_cases": passed_count,
-        "failed_cases": total - passed_count,
+        "failed_cases": total - passed_count - upstream_unavailable_count,
+        "upstream_unavailable_cases": upstream_unavailable_count,
         "case_pass_rate": round(passed_count / total, 4) if total else 0.0,
         "citation_cases": citation_expected,
         "citation_present_rate": round(citation_hits / citation_expected, 4) if citation_expected else 1.0,

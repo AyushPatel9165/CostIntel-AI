@@ -263,36 +263,51 @@ def _synthesize_with_consented_llm(
         f"{ctx_block}"
         f"USER_MESSAGE:\n{safe_user}\n\nTOOL_OUTPUTS:\n{masked_tool_outputs}"
     )
-    try:
-        response = provider.generate(
-            prompt,
-            system_prompt=(
-                "You are CostIntel AI Project Cost Consultant. Summarize only the provided "
-                "deterministic tool facts. Do not invent numerical, company, or market claims."
-            ),
-            generation_config={"temperature": 0.1},
-        )
-        return SynthesisOutcome(
-            text=response.text,
-            detected_pii=detected_pii,
-            provider="gemini",
-            model=response.model,
-            fallback_used=False,
-            token_usage=response.token_usage,
-            token_usage_source="provider" if response.token_usage else "not_reported",
-        )
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        logger.warning("Chatbot Gemini synthesis failed (%s), using deterministic summary", type(exc).__name__)
-        return SynthesisOutcome(
-            text=deterministic_summary,
-            detected_pii=detected_pii,
-            provider="gemini",
-            model=settings.GEMINI_MODEL.strip().removeprefix("models/"),
-            fallback_used=True,
-            token_usage={},
-            token_usage_source="not_reported",
-            provider_error=type(exc).__name__,
-        )
+    max_attempts = 3
+    last_exc: Exception | None = None
+    for attempt in range(max_attempts):
+        try:
+            response = provider.generate(
+                prompt,
+                system_prompt=(
+                    "You are CostIntel AI Project Cost Consultant. Summarize only the provided "
+                    "deterministic tool facts. Do not invent numerical, company, or market claims."
+                ),
+                generation_config={"temperature": 0.1},
+            )
+            return SynthesisOutcome(
+                text=response.text,
+                detected_pii=detected_pii,
+                provider="gemini",
+                model=response.model,
+                fallback_used=False,
+                token_usage=response.token_usage,
+                token_usage_source="provider" if response.token_usage else "not_reported",
+            )
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+            last_exc = exc
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            retryable = status_code in (429, 500, 502, 503, 504) or isinstance(exc, httpx.TransportError)
+            if retryable and attempt + 1 < max_attempts:
+                time.sleep(float(2**attempt))
+                continue
+            break
+
+    err_label = type(last_exc).__name__ if last_exc is not None else "UnknownError"
+    status_code = getattr(getattr(last_exc, "response", None), "status_code", None)
+    if status_code is not None:
+        err_label = f"{err_label}({status_code})"
+    logger.warning("Chatbot Gemini synthesis failed (%s), using deterministic summary", err_label)
+    return SynthesisOutcome(
+        text=deterministic_summary,
+        detected_pii=detected_pii,
+        provider="gemini",
+        model=settings.GEMINI_MODEL.strip().removeprefix("models/"),
+        fallback_used=True,
+        token_usage={},
+        token_usage_source="not_reported",
+        provider_error=err_label,
+    )
 
 
 def run_consultant_graph(
