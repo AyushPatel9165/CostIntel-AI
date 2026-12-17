@@ -45,6 +45,35 @@ const TEMPLATES = [
   "exchange_rates",
 ];
 
+const COLLECTOR_SOURCE_LINKS: Record<string, Array<{ label: string; href: string }>> = {
+  ecb_exchange_rates: [
+    { label: "ECB daily XML", href: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml" },
+  ],
+  azure_retail_prices: [
+    {
+      label: "Azure Retail Prices API",
+      href: "https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices",
+    },
+  ],
+  aws_price_list: [
+    {
+      label: "AWS Price List API",
+      href: "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/using-ppslong.html",
+    },
+  ],
+  gcp_billing: [
+    {
+      label: "Cloud Billing Catalog API",
+      href: "https://cloud.google.com/billing/docs/reference/rest/v1/services.skus/list",
+    },
+  ],
+  llm_pricing: [
+    { label: "Gemini", href: "https://ai.google.dev/gemini-api/docs/pricing" },
+    { label: "OpenAI", href: "https://openai.com/api/pricing/" },
+    { label: "Anthropic", href: "https://www.anthropic.com/pricing" },
+  ],
+};
+
 export default function AdminDataPage() {
   const [sources, setSources] = useState<PricingSource[]>([]);
   const [datasets, setDatasets] = useState<DatasetInventoryRecord[]>([]);
@@ -368,14 +397,29 @@ export default function AdminDataPage() {
                       <th className="py-2 pr-3">Collector</th>
                       <th className="py-2 pr-3">Status</th>
                       <th className="py-2 pr-3">Last Run</th>
-                      <th className="py-2 pr-3">Imported / Failed</th>
+                      <th className="py-2 pr-3">Rows / Failed</th>
                       <th className="py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {collectors.map((c) => (
                       <tr key={c.collector} className="border-b border-border/60">
-                        <td className="py-2 pr-3 font-mono font-medium">{c.collector}</td>
+                        <td className="py-2 pr-3 font-mono font-medium">
+                          <div>{c.collector}</div>
+                          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 font-sans font-normal">
+                            {(COLLECTOR_SOURCE_LINKS[c.collector] ?? []).map((source) => (
+                              <a
+                                key={source.href}
+                                href={source.href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-primary underline-offset-2 hover:underline"
+                              >
+                                {source.label}
+                              </a>
+                            ))}
+                          </div>
+                        </td>
                         <td className="py-2 pr-3">
                           {c.status}
                           {c.skipped_reason ? ` (${c.skipped_reason})` : ""}
@@ -384,7 +428,7 @@ export default function AdminDataPage() {
                           {c.last_run_at ? new Date(c.last_run_at).toLocaleString() : "Never"}
                         </td>
                         <td className="py-2 pr-3 tabular-nums">
-                          {c.rows_imported} / {c.rows_failed}
+                          {c.rows_imported} {c.dry_run ? "valid" : "imported"} / {c.rows_failed}
                         </td>
                         <td className="py-2 text-right">
                           <Button
@@ -398,7 +442,7 @@ export default function AdminDataPage() {
                               try {
                                 const res = await runAdminCollector(c.collector, true);
                                 setNotice(
-                                  `Collector ${res.collector} (dry-run): ${res.status}, imported=${res.rows_imported}, failed=${res.rows_failed}`
+                                  `Collector ${res.collector} (dry-run): ${res.status}, valid=${res.rows_imported}, failed=${res.rows_failed}`
                                 );
                                 await loadAll();
                               } catch (err) {

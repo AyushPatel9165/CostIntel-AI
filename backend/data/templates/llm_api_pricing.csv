@@ -1,0 +1,4 @@
+provider,model_name,input_price_per_1m_tokens,output_price_per_1m_tokens,currency,source_name,source_url,collection_date,effective_date,expires_at,verification_status,license,is_demo
+Google,,,,,Gemini API pricing,https://ai.google.dev/gemini-api/docs/pricing,,,,unverified,Review Google API terms before use,false
+OpenAI,,,,,OpenAI API pricing,https://openai.com/api/pricing/,,,,unverified,Review OpenAI terms before use,false
+Anthropic,,,,,Anthropic API pricing,https://www.anthropic.com/pricing,,,,unverified,Review Anthropic terms before use,false

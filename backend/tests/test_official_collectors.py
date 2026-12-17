@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import uuid
 from datetime import datetime, timezone
@@ -20,6 +21,11 @@ from app.collectors.aws import (
 )
 from app.collectors.exchange_rates import parse_ecb_daily_xml
 from app.collectors.gcp import collect_gcp_pricing
+from app.collectors.llm_pricing import (
+    LLM_OFFICIAL_SOURCES,
+    TEMPLATE_CSV_PATH,
+    collect_llm_official_pages,
+)
 from app.collectors.http import (
     BLOCKED_HOSTS,
     MIN_REQUEST_GAP_SECONDS,
@@ -196,6 +202,42 @@ def test_aws_streaming_parse_failure_skips_rows(tmp_path: Path) -> None:
 
     assert records == []
     assert errors and "streaming parse failed" in errors[0]["error"]
+
+
+def test_llm_sources_respect_robots_and_use_unpriced_template(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested_paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(f"{request.url.host}{request.url.path}")
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        return httpx.Response(200, text="must not be fetched")
+
+    monkeypatch.setattr(OfficialSourceClient, "_wait_for_host", lambda *_args, **_kwargs: None)
+    result = collect_llm_official_pages(
+        raw_directory=tmp_path / "raw",
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert result.status == "skipped_use_csv_template"
+    assert len(result.skipped_sources) == 3
+    assert result.raw_files == []
+    assert result.template_path == TEMPLATE_CSV_PATH
+    assert TEMPLATE_CSV_PATH.is_file()
+    assert set(LLM_OFFICIAL_SOURCES) == {"google", "openai", "anthropic"}
+    assert all(path.endswith("robots.txt") for path in requested_paths)
+    assert len(requested_paths) == 3
+
+    with TEMPLATE_CSV_PATH.open(encoding="utf-8", newline="") as template_file:
+        rows = list(csv.DictReader(template_file))
+    assert len(rows) == 3
+    assert all(not row["model_name"] for row in rows)
+    assert all(not row["input_price_per_1m_tokens"] for row in rows)
+    assert all(not row["output_price_per_1m_tokens"] for row in rows)
+    assert {row["source_url"] for row in rows} == set(LLM_OFFICIAL_SOURCES.values())
 
 
 def test_ecb_xml_parser_and_gcp_skip_without_key() -> None:

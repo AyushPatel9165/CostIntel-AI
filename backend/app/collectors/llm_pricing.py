@@ -13,9 +13,10 @@ from app.collectors.http import CollectorPolicyError, OfficialSourceClient, Robo
 LLM_OFFICIAL_SOURCES = {
     "google": "https://ai.google.dev/gemini-api/docs/pricing",
     "openai": "https://openai.com/api/pricing/",
+    "anthropic": "https://www.anthropic.com/pricing",
 }
 TEMPLATE_CSV_PATH = (
-    Path(__file__).resolve().parent.parent.parent / "data" / "real_sources" / "llm_api_pricing_official.csv"
+    Path(__file__).resolve().parent.parent.parent / "data" / "templates" / "llm_api_pricing.csv"
 )
 
 
@@ -39,7 +40,7 @@ def collect_llm_official_pages(
     skipped: list[str] = []
 
     with OfficialSourceClient(
-        allowed_hosts={"ai.google.dev", "openai.com"},
+        allowed_hosts={"ai.google.dev", "openai.com", "anthropic.com"},
         raw_directory=raw_directory,
         transport=transport,
     ) as client:
