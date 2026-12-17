@@ -487,8 +487,24 @@ def calculate_project_estimate(
             (_longest_chain(t.title) for t in wbs_lines),
             default=Decimal("0.00"),
         )
+        role_hours: Dict[str, Decimal] = {}
+        for t in wbs_lines:
+            role_hours[t.role_code] = role_hours.get(t.role_code, Decimal("0.00")) + t.scenario_hours
+        role_bottleneck_hours = max(role_hours.values(), default=Decimal("0.00"))
+        role_bottleneck_weeks = (
+            _q2(role_bottleneck_hours / productive_hrs_per_week)
+            if productive_hrs_per_week > 0
+            else min_timeline_weeks
+        )
+
+        distinct_roles = Decimal(max(1, len(role_hours)))
+        actual_squad_size = min(effective_team_size, distinct_roles)
+        effective_parallelism = (
+            Decimal("1.00") if actual_squad_size <= Decimal("1.00") else parallelism_efficiency
+        )
+
         effective_weekly_capacity = (
-            productive_hrs_per_week * effective_team_size * parallelism_efficiency
+            productive_hrs_per_week * actual_squad_size * effective_parallelism
         )
         effort_weeks = (
             _q2(total_hours / effective_weekly_capacity)
@@ -500,14 +516,25 @@ def calculate_project_estimate(
             if productive_hrs_per_week > 0
             else min_timeline_weeks
         )
-        timeline_weeks = max(min_timeline_weeks, effort_weeks, critical_path_weeks)
+        timeline_weeks = max(
+            min_timeline_weeks,
+            effort_weeks,
+            critical_path_weeks,
+            role_bottleneck_weeks,
+        )
 
         scenario_assumptions = list(assumptions) + [
             (
                 f"Timeline: max(min={min_timeline_weeks}w, effort={effort_weeks}w "
-                f"[{total_hours}h / ({productive_hrs_per_week}h/wk x {effective_team_size} devs x {parallelism_efficiency} efficiency)], "
-                f"critical_path={critical_path_weeks}w [{critical_path_hours}h / {productive_hrs_per_week}h/wk]) = {timeline_weeks}w."
-            )
+                f"[{total_hours}h / ({productive_hrs_per_week}h/wk x {actual_squad_size} active roles x {parallelism_efficiency} efficiency)], "
+                f"critical_path={critical_path_weeks}w [{critical_path_hours}h / {productive_hrs_per_week}h/wk], "
+                f"role_bottleneck={role_bottleneck_weeks}w [{role_bottleneck_hours}h / {productive_hrs_per_week}h/wk]) = {timeline_weeks}w."
+            ),
+            (
+                "UNCALIBRATED HEURISTIC WARNING: Effort multipliers, QA/PM/deployment/contingency ratios, "
+                "and timeline capacity parameters in estimation_config are uncalibrated heuristics "
+                "(not derived from historical delivery actuals)."
+            ),
         ]
         if rate_type_notice:
             scenario_assumptions.append(rate_type_notice)
@@ -557,6 +584,13 @@ def calculate_project_estimate(
             "unit": f"{engine_input.currency.upper()}/month",
             "justification": engine_input.cloud_sourcing_note or "Sourced from cloud_pricing table",
         }
+
+    heuristic_warning = (
+        "UNCALIBRATED HEURISTIC WARNING: estimation_config multipliers (QA/PM/contingency ratios, "
+        "scenario factors, and timeline capacity) are uncalibrated heuristics until calibrated with historical actuals."
+    )
+    if heuristic_warning not in warnings:
+        warnings.append(heuristic_warning)
 
     return CostEngineOutput(
         engine_version="deterministic-v1.0",

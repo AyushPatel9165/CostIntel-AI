@@ -322,12 +322,12 @@ def test_hand_calculated_timeline_effort_vs_critical_path(db_session: Session) -
     cfg = _base_config()
     rates = _verified_rates()
 
-    # Case A: 3 independent 100h tasks (total=300h, critical_path=100h)
+    # Case A: 3 independent 100h tasks across 3 distinct roles (total=300h, critical_path=100h)
     # effort_weeks = 300 / (35 * 3 * 0.80 = 84) = 3.57; critical_path = 100 / 35 = 2.86 -> 3.57w
     parallel_tasks = [
         TaskInput(title="Task A", role_code="backend_dev", estimated_hours=Decimal("100")),
-        TaskInput(title="Task B", role_code="backend_dev", estimated_hours=Decimal("100")),
-        TaskInput(title="Task C", role_code="backend_dev", estimated_hours=Decimal("100")),
+        TaskInput(title="Task B", role_code="frontend_dev", estimated_hours=Decimal("100")),
+        TaskInput(title="Task C", role_code="qa_engineer", estimated_hours=Decimal("100")),
     ]
     out_parallel = calculate_project_estimate(
         engine_input=CostEngineInput(
@@ -418,3 +418,34 @@ def test_data_engineering_wbs_includes_etl_task_even_on_low_volume() -> None:
     assert "Data Engineering, ETL Pipeline & Performance Tuning" in titles
     assert "data_engineer" in roles
 
+
+
+def test_same_role_tasks_and_uncalibrated_heuristic_warning() -> None:
+    """3 tasks x 110.88h = 332.64h on one role must not assume 3 parallel devs (3.96w);
+    role bottleneck = 332.64 / 35 = 9.50 weeks, and UNCALIBRATED HEURISTIC warning appears.
+    """
+    rates = _verified_rates()
+    cfg = _base_config()
+    tasks = [
+        TaskInput("Task A", "backend_dev", Decimal("110.88"), "medium", Decimal("0")),
+        TaskInput("Task B", "backend_dev", Decimal("110.88"), "medium", Decimal("0")),
+        TaskInput("Task C", "backend_dev", Decimal("110.88"), "medium", Decimal("0")),
+    ]
+    out = calculate_project_estimate(
+        engine_input=CostEngineInput(
+            category="SaaS Development",
+            region="India",
+            city="Bengaluru",
+            rate_type="agency",
+            currency="INR",
+            explicit_tasks=tasks,
+        ),
+        rates_by_role=rates,
+        config_map=cfg,
+    )
+    exp = out.scenarios["expected"]
+    assert exp.total_hours == Decimal("332.64")
+    # 1 active role -> role_bottleneck = 332.64 / 35 = 9.50 weeks (never 3.96w)
+    assert exp.timeline_weeks == Decimal("9.50")
+    assert any("UNCALIBRATED HEURISTIC" in w for w in out.warnings)
+    assert any("UNCALIBRATED HEURISTIC" in a for a in exp.assumptions)
