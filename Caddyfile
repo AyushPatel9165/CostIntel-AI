@@ -1,0 +1,22 @@
+# CostIntel AI — Production HTTPS Reverse Proxy (Caddy)
+# Replace {$DOMAIN_NAME} with your domain before deploying (e.g. costintel.example.com).
+# Same-site deployment keeps httpOnly cookies + CSRF working without cross-site issues.
+
+{$DOMAIN_NAME:localhost} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
