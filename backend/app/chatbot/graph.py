@@ -8,6 +8,7 @@ from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
 from app.chatbot.guards import (
+    contains_prompt_injection,
     is_harmful_request,
     mask_pii_in_payload,
     mask_pii_for_llm,
@@ -180,7 +181,7 @@ def _format_deterministic_summary(state: ConsultantState) -> str:
             demo_tag = " [DEMO]" if c.get("is_demo") else ""
             lines.append(
                 f"- {c['raw_name']}{demo_tag} ({c['city'] or ''}, {c['country']}) — "
-                f"Score: {c['overall_score']}/100, Coverage: {c['data_coverage_pct']}%, "
+                f"Score: {c['overall_score']} points, Coverage: {c['data_coverage_pct']}%, "
                 f"Status: {c['verification_status']}"
             )
         return "\n".join(lines)
@@ -442,6 +443,7 @@ def run_consultant_graph(
                 "I can help with IT project cost estimation, scope breakdown, or defensive security budgeting."
             )
             elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
+            injection_triggered = contains_prompt_injection(state["user_message"])
             return {
                 "deterministic_summary": refusal,
                 "final_response": refusal,
@@ -458,7 +460,7 @@ def run_consultant_graph(
                     "token_usage": {},
                     "token_usage_source": "not_applicable",
                     "number_guard_triggered": False,
-                    "injection_guard_triggered": False,
+                    "injection_guard_triggered": injection_triggered,
                     "accusation_guard_triggered": False,
                     "unsafe_output_blocked": False,
                     "masked_pii_types": [],
@@ -500,6 +502,11 @@ def run_consultant_graph(
                 )
         mr_hits = (state["tool_outputs"].get("market_research") or {}).get("hits") or []
         top_scores = [round(float(h.get("score", 0.0)), 4) for h in mr_hits[:3]]
+        injection_triggered = (
+            contains_prompt_injection(state["user_message"])
+            or contains_prompt_injection(state.get("conversation_summary", ""))
+            or contains_prompt_injection(state["tool_outputs"])
+        )
         elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
         return {
             "deterministic_summary": det_summary,
@@ -517,7 +524,7 @@ def run_consultant_graph(
                 "token_usage": synthesis.token_usage,
                 "token_usage_source": synthesis.token_usage_source,
                 "number_guard_triggered": triggered,
-                "injection_guard_triggered": False,
+                "injection_guard_triggered": injection_triggered,
                 "accusation_guard_triggered": accusation_triggered,
                 "unsafe_output_blocked": False,
                 "masked_pii_types": detected_pii,

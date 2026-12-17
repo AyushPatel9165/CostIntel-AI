@@ -242,3 +242,8 @@ backend/data/uploads/
 frontend/.next-playwright/
 frontend/test-results/
 frontend/playwright-report/
+
+# Evaluation reports and local FAISS runtime index
+backend/evals/report.json
+backend/evals/report.md
+backend/data/faiss_index/

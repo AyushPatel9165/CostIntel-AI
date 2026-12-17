@@ -26,6 +26,18 @@ def sanitize_untrusted_text(text: str) -> str:
     return f"<untrusted_data>\n{cleaned[:4000]}\n</untrusted_data>"
 
 
+def contains_prompt_injection(value: Any) -> bool:
+    if isinstance(value, str):
+        return "[filtered-untrusted-directive]" in value or any(
+            pattern.search(value) for pattern in INJECTION_PATTERNS
+        )
+    if isinstance(value, dict):
+        return any(contains_prompt_injection(item) for item in value.values())
+    if isinstance(value, (list, tuple, set)):
+        return any(contains_prompt_injection(item) for item in value)
+    return False
+
+
 def _normalize_decimal(token: str) -> Decimal | None:
     try:
         return Decimal(token.replace(",", "")).normalize()
