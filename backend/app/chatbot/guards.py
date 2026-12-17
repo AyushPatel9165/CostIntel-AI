@@ -1,6 +1,6 @@
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Any, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
 INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions?", re.IGNORECASE),
@@ -114,11 +114,6 @@ PII_PATTERNS: List[Tuple[str, re.Pattern[str], str]] = [
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[MASKED_EMAIL]"),
     ("pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.IGNORECASE), "[MASKED_PAN]"),
     (
-        "aadhaar",
-        re.compile(r"(?<!\d)(?:\d{4}[\s-]?){2}\d{4}(?!\d)"),
-        "[MASKED_AADHAAR]",
-    ),
-    (
         "bank_account",
         re.compile(
             r"(?i)\b(?:bank\s+account|account|acct|a/c)\s*(?:number|no\.?)?\s*[:=#-]?\s*"
@@ -127,7 +122,19 @@ PII_PATTERNS: List[Tuple[str, re.Pattern[str], str]] = [
         "[MASKED_BANK_ACCOUNT]",
     ),
     ("bank_card", re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"), "[MASKED_CARD]"),
-    ("phone", re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s-]?)?(?:\d[\s-]?){10,12}(?!\d)"), "[MASKED_PHONE]"),
+    (
+        "phone",
+        re.compile(
+            r"(?<!\d)(?:\+\d{1,3}[\s-]?)?"
+            r"(?:\d{10}|\d{3}[ -]\d{3}[ -]\d{4}|\d{5}[ -]\d{5})(?!\d)"
+        ),
+        "[MASKED_PHONE]",
+    ),
+    (
+        "aadhaar",
+        re.compile(r"(?<!\d)(?:\d{4}[\s-]?){2}\d{4}(?!\d)"),
+        "[MASKED_AADHAAR]",
+    ),
 ]
 
 

@@ -8,12 +8,52 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.chatbot.graph import run_consultant_graph
-from app.chatbot.guards import mask_pii_for_llm, sanitize_accusatory_language
+from app.chatbot.guards import (
+    mask_pii_for_llm,
+    mask_pii_in_payload,
+    sanitize_accusatory_language,
+)
 from app.models.audit_log import AuditLog
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.user import User, UserRole
 from evals.run import run_eval_suite
+
+
+def test_pii_patterns_have_positive_and_negative_cases() -> None:
+    cases = (
+        ("email", "contact jane@example.com", "contact jane at example dot com"),
+        ("phone", "call +1 415-555-2671", "extension 12345"),
+        ("aadhaar", "ID 1234 5678 9012", "tracking 12345678901234"),
+        ("pan", "PAN ABCDE1234F", "reference ABCDE1234"),
+        ("bank_account", "bank account number: 123456789012", "account 1234567"),
+        ("bank_card", "card 4111 1111 1111 1111", "reference 4111111111111112"),
+        ("api_key", "key sk-proj-123456789012345678901234", "API key: short"),
+        ("password", "password=my-secret-value", "I use a password manager"),
+    )
+    for label, positive, negative in cases:
+        masked, detected = mask_pii_for_llm(positive)
+        assert label in detected, label
+        assert positive.split()[-1] not in masked, label
+
+        unchanged, negative_detected = mask_pii_for_llm(negative)
+        assert label not in negative_detected, label
+        assert unchanged == negative, label
+
+
+def test_pii_filter_recurses_through_tool_payloads() -> None:
+    payload = {
+        "quotation": {"vendor_email": "buyer@example.com"},
+        "contacts": ["phone +919876543210"],
+        "numeric_cost": 12500,
+    }
+
+    masked, detected = mask_pii_in_payload(payload)
+
+    assert "buyer@example.com" not in str(masked)
+    assert "9876543210" not in str(masked)
+    assert masked["numeric_cost"] == 12500
+    assert set(detected) == {"email", "phone"}
 
 
 def _seed_admin_and_project(db_session: Session) -> tuple[User, Project]:
