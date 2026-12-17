@@ -91,10 +91,7 @@ def run_collector(
     status_label = "completed"
 
     if collector_name == "ecb_exchange_rates":
-        res = collect_ecb_exchange_rates(
-            raw_directory=RAW_DIR / "ecb",
-            staging_csv=STAGING_DIR / "ecb_exchange_rates.csv",
-        )
+        res = collect_ecb_exchange_rates(output_directory=STAGING_DIR / "ecb")
         staging_csv = str(res.staging_csv)
         rows_failed = len(res.row_errors)
         if res.records:
@@ -111,10 +108,7 @@ def run_collector(
             rows_failed += batch.invalid_rows
             batch_id = str(batch.id)
     elif collector_name == "azure_retail_prices":
-        res = collect_azure_retail_prices(
-            raw_directory=RAW_DIR / "azure",
-            staging_csv=STAGING_DIR / "azure_india_cloud.csv",
-        )
+        res = collect_azure_retail_prices(output_directory=STAGING_DIR / "azure")
         staging_csv = str(res.staging_csv)
         rows_failed = len(res.row_errors)
         if res.records:
