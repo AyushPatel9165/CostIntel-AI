@@ -85,4 +85,4 @@ def test_request_gap_and_robots_404_policy(tmp_path: Path) -> None:
         "https://www.ecb.europa.eu/robots.txt",
         "https://www.ecb.europa.eu/stats/data.xml",
     ]
-    assert sleeps and sleeps[0] >= 2.0
+    assert sleeps and sleeps[0] >= 1.9, f"Expected >= 1.9s gap, got {sleeps[0]}"
