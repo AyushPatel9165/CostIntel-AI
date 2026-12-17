@@ -331,7 +331,7 @@ def _synthesize_with_consented_llm(
         f"{ctx_block}"
         f"USER_MESSAGE:\n{safe_user}\n\nTOOL_OUTPUTS:\n{masked_tool_outputs}"
     )
-    max_attempts = 3
+    max_attempts = 5
     last_exc: Exception | None = None
     for attempt in range(max_attempts):
         try:
@@ -354,14 +354,36 @@ def _synthesize_with_consented_llm(
                 token_usage=response.token_usage,
                 token_usage_source="provider" if response.token_usage else "not_reported",
             )
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+        except httpx.HTTPStatusError as exc:
             last_exc = exc
-            status_code = getattr(getattr(exc, "response", None), "status_code", None)
-            retryable = status_code in (429, 500, 502, 503, 504) or isinstance(exc, httpx.TransportError)
-            if retryable and attempt + 1 < max_attempts:
-                time.sleep(float(2**attempt))
+            status_code = exc.response.status_code
+            if status_code == 429:
+                retry_after = exc.response.headers.get("Retry-After")
+                if retry_after:
+                    try:
+                        delay = max(0.0, min(float(retry_after), 30.0))
+                    except ValueError:
+                        delay = 2.0 * (2 ** attempt)
+                else:
+                    delay = 2.0 * (2 ** attempt)
+                if attempt + 1 >= max_attempts:
+                    break
+                time.sleep(delay)
+                continue
+            if status_code in (500, 502, 503, 504):
+                if attempt + 1 >= max_attempts:
+                    break
+                delay = 2.0 * (2 ** attempt)
+                time.sleep(delay)
                 continue
             break
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt + 1 >= max_attempts:
+                break
+            delay = 2.0 * (2 ** attempt)
+            time.sleep(delay)
+            continue
 
     err_label = type(last_exc).__name__ if last_exc is not None else "UnknownError"
     status_code = getattr(getattr(last_exc, "response", None), "status_code", None)
