@@ -65,3 +65,15 @@ Date: 2026-12-17
 | 9 | ML Training & Prediction | partial (guarded) | Code, migration `20261216_0011`, and `<500` / `is_demo` guards done; training blocked until 500+ real records exist |
 | 10 | Dashboard, Reporting, Admin, Settings | done | Verified in `test_phase10_dashboard_reports_admin.py` |
 | 11 | Security, Rate Limiting, Audit, Deployment | partial | Knowledge rate limiting, password policy & login lockout/throttling, and audit verification to harden in Step 4 |
+
+## 4. Rules & Security Endpoint Audit (Step 1 Addendum)
+
+| Rule / Check | Status | Proof / Findings |
+|---|---|---|
+| `backend/app/costing/` has no LLM or `random` imports | pass | `Select-String` found only docstring comment at `engine.py:167` (`zero LLM or random usage`) + AST test `test_no_llm_or_random_imports_in_costing_module`. |
+| No fake data without `DEMO` label | pass | Seeded rates (`DEMO - UNVERIFIED`), companies (`DEMO COMPANY`, `is_demo=True`), and knowledge docs (`is_demo=True`) all carry explicit `DEMO` labels. |
+| No `.env`, API keys, or `.db` in `git` | pass | Verified via `git ls-files`; `.gitignore` excludes `.env`, `*.db`, `.venv`, `node_modules`. |
+| Upload security (whitelist, magic bytes, size limit, private storage) | pass | Enforced in `backend/app/services/quotation_upload.py` and verified in `test_quotation_analysis_phase6.py`. |
+| Endpoints without auth / org-isolation | verified (intentional public/global only) | Only `/api/v1/health`, `/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/logout`, and global read-only `/api/v1/benchmarks/*` lack `get_current_user`. All tenant resources (`projects`, `estimates`, `requirements`, `quotations`, `reports`, `chat`, `knowledge` org_private, `dashboard`, `organizations`, `audit-logs`, `admin/*`) enforce `get_current_user` / `ADMIN_GUARD` + `organization_id` filtering. |
+| Rate limiting | pass (hardened in `d751863`) | `login_limiter`, `register_limiter` (`auth.py`), `upload_limiter` (`quotations.py`), `chat_limiter` (`chat.py`), `knowledge_limiter` (`knowledge.py`). |
+| Audit logging | pass (hardened in `d751863`) | `record_audit_log` on login, register, logout, password change, user/role updates, project create, quotation upload/compare/download, report create/download, admin pricing/company writes, and knowledge ingest/delete. |
