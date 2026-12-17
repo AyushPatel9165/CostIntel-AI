@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,9 @@ from app.models.audit_log import AuditLog
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.user import User, UserRole
+from app.llm.provider import GeminiTextProvider, GeminiTextResponse
+from app.services.quotation_extractor import extract_quotation_fields
+from app.core.config import get_settings
 from evals.run import run_eval_suite
 
 
@@ -54,6 +58,90 @@ def test_pii_filter_recurses_through_tool_payloads() -> None:
     assert "9876543210" not in str(masked)
     assert masked["numeric_cost"] == 12500
     assert set(detected) == {"email", "phone"}
+
+
+def test_gemini_text_provider_sends_key_only_in_header_and_returns_usage() -> None:
+    captured: dict[str, object] = {}
+    fake_key = "test-only-gemini-key-never-log"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key_header"] = request.headers.get("x-goog-api-key")
+        captured["prompt"] = request.read().decode("utf-8")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "safe summary"}]}}],
+                "usageMetadata": {
+                    "promptTokenCount": 13,
+                    "candidatesTokenCount": 7,
+                    "totalTokenCount": 20,
+                },
+            },
+        )
+
+    response = GeminiTextProvider(
+        api_key=fake_key,
+        model="models/gemini-test",
+        transport=httpx.MockTransport(handler),
+    ).generate("masked prompt", system_prompt="safe rules")
+
+    assert response.text == "safe summary"
+    assert response.model == "gemini-test"
+    assert response.token_usage == {
+        "prompt_token_count": 13,
+        "candidates_token_count": 7,
+        "total_token_count": 20,
+    }
+    assert captured["key_header"] == fake_key
+    assert fake_key not in str(captured["url"])
+    assert fake_key not in str(captured["prompt"])
+    assert fake_key not in repr(response)
+
+
+def test_quotation_extraction_masks_pii_before_gemini(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-only-gemini-key")
+    captured: list[str] = []
+
+    def fake_generate(
+        _provider: GeminiTextProvider,
+        prompt: str,
+        **_kwargs: object,
+    ) -> GeminiTextResponse:
+        captured.append(prompt)
+        return GeminiTextResponse(
+            text='{"vendor_name":"Example Vendor"}',
+            model="gemini-test",
+            token_usage={},
+        )
+
+    monkeypatch.setattr(GeminiTextProvider, "generate", fake_generate)
+    extracted, used = extract_quotation_fields(
+        text=(
+            "Contact jane@example.com at +91 9876543210. "
+            "PAN ABCDE1234F; Aadhaar 1234 5678 9012; card 4111 1111 1111 1111; "
+            "api key sk-proj-123456789012345678901234; password=secret-value"
+        ),
+        use_llm=True,
+        llm_consent=True,
+    )
+
+    assert used == "gemini"
+    assert extracted.vendor_name == "Example Vendor"
+    assert len(captured) == 1
+    for sensitive_value in (
+        "jane@example.com",
+        "9876543210",
+        "ABCDE1234F",
+        "1234 5678 9012",
+        "4111 1111 1111 1111",
+        "sk-proj-123456789012345678901234",
+        "secret-value",
+    ):
+        assert sensitive_value not in captured[0]
 
 
 def _seed_admin_and_project(db_session: Session) -> tuple[User, Project]:
@@ -166,15 +254,58 @@ def test_planning_memory_and_observability_endpoint(
     )
     assert res.status_code == 200
 
+    audit_row = db_session.query(AuditLog).filter_by(action="chat.turn_telemetry").first()
+    assert audit_row is not None
+    assert "Show me verified AI companies" not in str(audit_row.details)
+    assert "plan_steps" in audit_row.details
+    assert "tool_calls" in audit_row.details
+    assert "token_usage" in audit_row.details
+    assert "user_message" not in audit_row.details
+    details = dict(audit_row.details)
+    details.update(
+        {
+            "token_usage_source": "provider",
+            "token_usage": {
+                "prompt_token_count": 13,
+                "candidates_token_count": 7,
+                "total_token_count": 20,
+            },
+            "number_guard_triggered": True,
+            "injection_guard_triggered": True,
+            "masked_pii_types": ["email"],
+            "fallback_used": True,
+            "provider_error": "HTTPStatusError",
+        }
+    )
+    audit_row.details = details
+    db_session.commit()
+
     summary = client.get("/api/v1/admin/chat-telemetry", headers=headers)
     assert summary.status_code == 200
     body = summary.json()
     assert body["total_turns"] >= 1
     assert "avg_latency_ms" in body
+    assert "error_rate" in body
+    assert "fallback_rate" in body
+    assert body["token_usage"]["total_token_count"] == 20
+    assert body["guard_trigger_count"] >= 3
+    assert body["error_count"] >= 1
 
-    audit_row = db_session.query(AuditLog).filter_by(action="chat.turn_telemetry").first()
-    assert audit_row is not None
-    assert "Show me verified AI companies" not in str(audit_row.details)
+    other_registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"other-obs-{uuid.uuid4().hex[:6]}@example.com",
+            "password": "obs-password-123",
+            "full_name": "Other Admin",
+            "organization_name": "Other Obs Org",
+        },
+    )
+    other_headers = {
+        "Authorization": f"Bearer {other_registration.json()['access_token']}"
+    }
+    other_summary = client.get("/api/v1/admin/chat-telemetry", headers=other_headers)
+    assert other_summary.status_code == 200
+    assert other_summary.json()["total_turns"] == 0
 
 
 def test_eval_harness_passes_with_zero_unsupported_numbers() -> None:

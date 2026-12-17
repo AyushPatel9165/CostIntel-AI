@@ -1,7 +1,8 @@
 import json
 import logging
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from pydantic import ValidationError
@@ -204,6 +205,99 @@ class RulesOnlyProvider(LLMProvider):
         )
 
 
+@dataclass(frozen=True)
+class GeminiTextResponse:
+    text: str
+    model: str
+    token_usage: Dict[str, int]
+
+
+class GeminiTextProvider:
+    """Shared Gemini transport; credentials are sent only in the API-key header."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._api_key = api_key
+        self._model = model.strip().removeprefix("models/")
+        self._transport = transport
+
+    def generate(
+        self,
+        prompt: str,
+        *,
+        system_prompt: Optional[str] = None,
+        generation_config: Optional[Dict[str, Any]] = None,
+    ) -> GeminiTextResponse:
+        if not self._api_key:
+            raise RuntimeError("GEMINI_API_KEY is not configured")
+        payload: Dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        }
+        if system_prompt:
+            payload["system_instruction"] = {"parts": [{"text": system_prompt}]}
+        if generation_config:
+            payload["generationConfig"] = generation_config
+
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self._model}:generateContent"
+        )
+        with httpx.Client(timeout=20.0, transport=self._transport) as client:
+            response = client.post(
+                url,
+                json=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self._api_key,
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+
+        if not isinstance(body, dict):
+            raise ValueError("Invalid Gemini response shape")
+        candidates = body.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
+            raise ValueError("Gemini response has no candidate")
+        content = candidates[0].get("content")
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(parts, list) or not parts or not isinstance(parts[0], dict):
+            raise ValueError("Gemini response has no text part")
+        text = parts[0].get("text")
+        if not isinstance(text, str):
+            raise ValueError("Gemini response text is invalid")
+
+        token_usage: Dict[str, int] = {}
+        usage_metadata = body.get("usageMetadata") or {}
+        if isinstance(usage_metadata, dict):
+            for source_key, key in (
+                ("promptTokenCount", "prompt_token_count"),
+                ("candidatesTokenCount", "candidates_token_count"),
+                ("totalTokenCount", "total_token_count"),
+            ):
+                value = usage_metadata.get(source_key)
+                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                    token_usage[key] = value
+        return GeminiTextResponse(text=text, model=self._model, token_usage=token_usage)
+
+
+def get_gemini_text_provider(preferred: Optional[str] = None) -> Optional[GeminiTextProvider]:
+    """Resolve Gemini only when explicitly selected and configured from backend settings."""
+    settings = get_settings()
+    choice = (preferred or settings.LLM_PROVIDER or "rules_only").strip().lower()
+    if choice != "gemini" or not settings.GEMINI_API_KEY.strip():
+        return None
+    return GeminiTextProvider(
+        api_key=settings.GEMINI_API_KEY.strip(),
+        model=settings.GEMINI_MODEL,
+    )
+
+
 class GeminiProvider(LLMProvider):
     """Google Gemini free-tier REST provider (API key sent via header, never logged)."""
 
@@ -220,29 +314,15 @@ class GeminiProvider(LLMProvider):
             raise RuntimeError("GEMINI_API_KEY is not configured")
 
         prompt = _merge_answers_text(description, answers)
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._model}:generateContent"
-        )
-        payload = {
-            "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {
+        response = GeminiTextProvider(api_key=self._api_key, model=self._model).generate(
+            prompt,
+            system_prompt=SYSTEM_PROMPT,
+            generation_config={
                 "temperature": 0.1,
                 "responseMimeType": "application/json",
             },
-        }
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": self._api_key,
-        }
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(url, json=payload, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-
-        raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
-        return StructuredRequirementOutput.model_validate_json(raw_text)
+        )
+        return StructuredRequirementOutput.model_validate_json(response.text)
 
 
 class OllamaProvider(LLMProvider):

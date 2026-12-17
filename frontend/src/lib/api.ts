@@ -643,6 +643,26 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
   return request<AdminOverviewResponse>("/api/v1/admin/overview");
 }
 
+export interface ChatTelemetrySummary {
+  total_turns: number;
+  avg_latency_ms: number;
+  guard_trigger_count: number;
+  fallback_count: number;
+  fallback_rate: number;
+  error_count: number;
+  error_rate: number;
+  token_usage: {
+    prompt_token_count: number;
+    candidates_token_count: number;
+    total_token_count: number;
+  };
+  by_provider: Record<string, number>;
+}
+
+export async function fetchChatTelemetrySummary(): Promise<ChatTelemetrySummary> {
+  return request<ChatTelemetrySummary>("/api/v1/admin/chat-telemetry");
+}
+
 export interface CollectorStatusRecord {
   collector: string;
   last_run_at: string | null;

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, require_roles
 from app.chatbot.graph import run_consultant_graph
+from app.chatbot.guards import mask_pii_for_llm
 from app.core.database import get_db
 from app.core.rate_limit import chat_limiter
 from app.models.chat import ChatMessage, Conversation
@@ -258,8 +259,11 @@ async def attach_quotation_to_chat(
     db.add(doc)
     db.flush()
 
+    extraction_text, masked_pii_types = mask_pii_for_llm(stored.extracted_text)
+    if not (use_llm and llm_consent):
+        extraction_text, masked_pii_types = stored.extracted_text, []
     extracted, used_provider = extract_quotation_fields(
-        text=stored.extracted_text,
+        text=extraction_text,
         use_llm=use_llm,
         llm_consent=llm_consent,
     )
@@ -299,6 +303,10 @@ async def attach_quotation_to_chat(
         f"- Extractor: {used_provider} (OCR: {stored.ocr_status})\n"
         f"Ask me to 'analyze quotation' to compare it against your independent estimate."
     )
+    if used_provider == "gemini" and masked_pii_types:
+        summary += (
+            f"\n\n[Privacy Filter: Masked {', '.join(masked_pii_types)} before external LLM extraction.]"
+        )
     msg = ChatMessage(
         conversation_id=conv.id,
         organization_id=current_user.organization_id,

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import {
   fetchCollectorStatuses,
+  fetchChatTelemetrySummary,
   fetchDatasets,
   fetchExchangeRates,
   fetchImportBatches,
@@ -26,6 +27,7 @@ import {
   uploadCompanyCsv,
   uploadCsvImport,
   type CollectorStatusRecord,
+  type ChatTelemetrySummary,
   type RefreshStatusRecord,
   type VendorQuoteStagingRecord,
 } from "@/lib/api";
@@ -83,6 +85,7 @@ export default function AdminDataPage() {
   const [stagingMsg, setStagingMsg] = useState<string | null>(null);
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatusRecord | null>(null);
   const [collectors, setCollectors] = useState<CollectorStatusRecord[]>([]);
+  const [chatTelemetry, setChatTelemetry] = useState<ChatTelemetrySummary | null>(null);
   const [collectorRunning, setCollectorRunning] = useState<string | null>(null);
   const [templateType, setTemplateType] = useState("agency_rates");
   const [dryRun, setDryRun] = useState(true);
@@ -114,6 +117,7 @@ export default function AdminDataPage() {
         fetchVendorQuoteStaging(),
         fetchRefreshStatus(),
         fetchCollectorStatuses(),
+        fetchChatTelemetrySummary(),
       ]);
       const coreError = results.slice(0, 4).find((result) => result.status === "rejected");
       if (coreError && coreError.status === "rejected") throw coreError.reason;
@@ -124,6 +128,7 @@ export default function AdminDataPage() {
       if (results[4].status === "fulfilled") setStagingRows(results[4].value);
       if (results[5].status === "fulfilled") setRefreshStatus(results[5].value);
       if (results[6].status === "fulfilled") setCollectors(results[6].value);
+      if (results[7].status === "fulfilled") setChatTelemetry(results[7].value);
       const optionalErrors = results.slice(4).filter((result) => result.status === "rejected");
       if (optionalErrors.length > 0) setStatusError(optionalErrors[0].status === "rejected" ? optionalErrors[0].reason : null);
     } catch (loadError) {
@@ -261,6 +266,47 @@ export default function AdminDataPage() {
         {notice && <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</div>}
 
         <AdminGovernanceTabs />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Chatbot Observability</CardTitle>
+            <CardDescription>
+              Organization-scoped turn latency, safety guards, fallbacks, and provider-reported Gemini token usage.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {chatTelemetry ? (
+              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Turns / average latency</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">
+                    {chatTelemetry.total_turns} / {chatTelemetry.avg_latency_ms.toLocaleString()} ms
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Guard triggers</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">{chatTelemetry.guard_trigger_count}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Fallback / error rate</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">
+                    {(chatTelemetry.fallback_rate * 100).toFixed(1)}% / {(chatTelemetry.error_rate * 100).toFixed(1)}%
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Gemini tokens (reported)</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">
+                    {chatTelemetry.token_usage.total_token_count.toLocaleString()}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {loading ? "Loading chat telemetry..." : "No chat telemetry is available yet."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

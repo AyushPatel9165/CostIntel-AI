@@ -8,6 +8,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import get_settings
+from app.chatbot.guards import mask_pii_for_llm
+from app.llm.provider import GeminiTextProvider
 
 logger = logging.getLogger(__name__)
 
@@ -165,28 +167,22 @@ def extract_quotation_fields(
     if not (use_llm and llm_consent and settings.GEMINI_API_KEY.strip() and text.strip()):
         return extract_quotation_rules_only(text), "rules_only"
 
+    safe_text, _ = mask_pii_for_llm(text[:12000])
     system_prompt = (
         "Extract structured fields from this vendor quotation text into JSON. "
         "If any field is not explicitly present, set string fields to 'not found' and numeric fields to null. "
         "Never guess or invent numbers."
     )
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.GEMINI_MODEL}:generateContent"
-    )
-    payload = {
-        "system_instruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": text[:12000]}]}],
-        "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
-    }
-    headers = {"Content-Type": "application/json", "x-goog-api-key": settings.GEMINI_API_KEY.strip()}
-
     try:
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(url, json=payload, headers=headers)
-            resp.raise_for_status()
-            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return ExtractedQuotationData.model_validate_json(raw), "gemini"
+        response = GeminiTextProvider(
+            api_key=settings.GEMINI_API_KEY.strip(),
+            model=settings.GEMINI_MODEL,
+        ).generate(
+                safe_text,
+            system_prompt=system_prompt,
+            generation_config={"temperature": 0.0, "responseMimeType": "application/json"},
+        )
+        return ExtractedQuotationData.model_validate_json(response.text), "gemini"
     except (ValidationError, json.JSONDecodeError, KeyError, IndexError, httpx.HTTPError, ValueError) as exc:
         logger.warning("Gemini quotation extraction failed (%s), falling back to rules_only", type(exc).__name__)
         return extract_quotation_rules_only(text), "rules_only"

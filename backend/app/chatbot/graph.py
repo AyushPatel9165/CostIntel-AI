@@ -1,6 +1,7 @@
 import logging
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple, TypedDict
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, TypedDict, cast
 
 import httpx
 from langgraph.graph import END, StateGraph
@@ -24,10 +25,23 @@ from app.chatbot.tools import (
     tool_risk_analysis,
 )
 from app.core.config import get_settings
+from app.llm.provider import get_gemini_text_provider
 from app.models.project import Project
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SynthesisOutcome:
+    text: str
+    detected_pii: List[str]
+    provider: str
+    model: str
+    fallback_used: bool
+    token_usage: Dict[str, int]
+    token_usage_source: str
+    provider_error: Optional[str] = None
 
 
 class ConsultantState(TypedDict):
@@ -206,25 +220,37 @@ def _synthesize_with_consented_llm(
     deterministic_summary: str,
     llm_consent: bool,
     llm_override: Optional[Callable[[str, Dict[str, Any]], str]] = None,
-) -> Tuple[str, List[str], str, str, bool, int]:
+) -> SynthesisOutcome:
     masked_user, detected_pii = mask_pii_for_llm(user_message)
-    masked_summary, _ = mask_pii_for_llm(conversation_summary)
+    masked_summary, summary_pii = mask_pii_for_llm(conversation_summary)
     masked_tool_outputs, tool_pii = mask_pii_in_payload(tool_outputs)
-    detected_pii = list(dict.fromkeys([*detected_pii, *tool_pii]))
+    detected_pii = list(dict.fromkeys([*detected_pii, *summary_pii, *tool_pii]))
 
     if llm_override is not None:
         draft = llm_override(masked_user, masked_tool_outputs)
         est_tokens = max(1, (len(masked_user) + len(draft)) // 4)
-        return draft, detected_pii, "override", "mock", False, est_tokens
+        return SynthesisOutcome(
+            text=draft,
+            detected_pii=detected_pii,
+            provider="override",
+            model="mock",
+            fallback_used=False,
+            token_usage={"estimated_total_token_count": est_tokens},
+            token_usage_source="estimated",
+        )
 
     settings = get_settings()
-    if not (
-        llm_consent
-        and settings.LLM_PROVIDER.strip().lower() == "gemini"
-        and settings.GEMINI_API_KEY.strip()
-    ):
-        est_tokens = max(1, (len(masked_user) + len(deterministic_summary)) // 4)
-        return deterministic_summary, detected_pii, "deterministic", "rules_only", False, est_tokens
+    provider = get_gemini_text_provider()
+    if not llm_consent or provider is None:
+        return SynthesisOutcome(
+            text=deterministic_summary,
+            detected_pii=detected_pii,
+            provider="deterministic",
+            model="rules_only",
+            fallback_used=False,
+            token_usage={},
+            token_usage_source="not_applicable",
+        )
 
     safe_user = sanitize_untrusted_text(masked_user)
     safe_ctx = sanitize_untrusted_text(masked_summary) if masked_summary else ""
@@ -236,31 +262,36 @@ def _synthesize_with_consented_llm(
         f"{ctx_block}"
         f"USER_MESSAGE:\n{safe_user}\n\nTOOL_OUTPUTS:\n{masked_tool_outputs}"
     )
-    model_name = settings.GEMINI_MODEL.strip().removeprefix("models/")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model_name}:generateContent"
-    )
     try:
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(
-                url,
-                json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": settings.GEMINI_API_KEY.strip(),
-                },
-            )
-            resp.raise_for_status()
-            body = resp.json()
-            text = body["candidates"][0]["content"]["parts"][0]["text"]
-            usage = body.get("usageMetadata") or {}
-            total_tokens = int(usage.get("totalTokenCount") or max(1, (len(prompt) + len(text)) // 4))
-            return text, detected_pii, "gemini", model_name, False, total_tokens
-    except Exception as exc:
+        response = provider.generate(
+            prompt,
+            system_prompt=(
+                "You are CostIntel AI Project Cost Consultant. Summarize only the provided "
+                "deterministic tool facts. Do not invent numerical, company, or market claims."
+            ),
+            generation_config={"temperature": 0.1},
+        )
+        return SynthesisOutcome(
+            text=response.text,
+            detected_pii=detected_pii,
+            provider="gemini",
+            model=response.model,
+            fallback_used=False,
+            token_usage=response.token_usage,
+            token_usage_source="provider" if response.token_usage else "not_reported",
+        )
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         logger.warning("Chatbot Gemini synthesis failed (%s), using deterministic summary", type(exc).__name__)
-        est_tokens = max(1, (len(prompt) + len(deterministic_summary)) // 4)
-        return deterministic_summary, detected_pii, "gemini", model_name, True, est_tokens
+        return SynthesisOutcome(
+            text=deterministic_summary,
+            detected_pii=detected_pii,
+            provider="gemini",
+            model=settings.GEMINI_MODEL.strip().removeprefix("models/"),
+            fallback_used=True,
+            token_usage={},
+            token_usage_source="not_reported",
+            provider_error=type(exc).__name__,
+        )
 
 
 def run_consultant_graph(
@@ -315,6 +346,7 @@ def run_consultant_graph(
         }
 
     def scope_node(state: ConsultantState) -> Dict[str, Any]:
+        del state
         if project is None:
             return {
                 "tool_calls": [{"tool": "scope_breakdown", "status": "no_project"}],
@@ -359,6 +391,7 @@ def run_consultant_graph(
         }
 
     def quotation_node(state: ConsultantState) -> Dict[str, Any]:
+        del state
         out, srcs, cards = tool_quotation_analysis(db, project=project, user=user)
         return {
             "tool_calls": [{"tool": "quotation_analysis", "status": "ok"}],
@@ -368,6 +401,7 @@ def run_consultant_graph(
         }
 
     def risk_node(state: ConsultantState) -> Dict[str, Any]:
+        del state
         out, srcs, cards = tool_risk_analysis(db, project=project, user=user)
         return {
             "tool_calls": [{"tool": "risk_analysis", "status": "ok"}],
@@ -388,6 +422,7 @@ def run_consultant_graph(
         }
 
     def ml_stub_node(state: ConsultantState) -> Dict[str, Any]:
+        del state
         from app.ml.registry import predict_ml_suggestion
 
         features: Dict[str, Any] = {}
@@ -415,20 +450,26 @@ def run_consultant_graph(
                 "telemetry": {
                     "latency_ms": elapsed_ms,
                     "intent": "harmful_refusal",
+                    "plan_steps": state["plan_steps"],
                     "tool_calls": [],
                     "provider": "guard",
                     "model": "safety_refusal",
                     "estimated_tokens": 0,
+                    "token_usage": {},
+                    "token_usage_source": "not_applicable",
                     "number_guard_triggered": False,
+                    "injection_guard_triggered": False,
                     "accusation_guard_triggered": False,
+                    "unsafe_output_blocked": False,
                     "masked_pii_types": [],
                     "retrieval_top_scores": [],
                     "fallback_used": False,
+                    "provider_error": None,
                 },
             }
 
         det_summary = _format_deterministic_summary(state)
-        draft, detected_pii, provider_used, model_used, fallback_used, est_tokens = _synthesize_with_consented_llm(
+        synthesis = _synthesize_with_consented_llm(
             user_message=state["user_message"],
             conversation_summary=state.get("conversation_summary", ""),
             tool_outputs=state["tool_outputs"],
@@ -436,6 +477,8 @@ def run_consultant_graph(
             llm_consent=llm_consent,
             llm_override=llm_override,
         )
+        draft = synthesis.text
+        detected_pii = synthesis.detected_pii
         safe_text, triggered, _ = verify_numbers_against_tool_outputs(
             draft_text=draft,
             tool_outputs=state["tool_outputs"],
@@ -466,15 +509,21 @@ def run_consultant_graph(
             "telemetry": {
                 "latency_ms": elapsed_ms,
                 "intent": state["intent"],
+                "plan_steps": state["plan_steps"],
                 "tool_calls": state["tool_calls"],
-                "provider": provider_used,
-                "model": model_used,
-                "estimated_tokens": est_tokens,
+                "provider": synthesis.provider,
+                "model": synthesis.model,
+                "estimated_tokens": synthesis.token_usage.get("estimated_total_token_count", 0),
+                "token_usage": synthesis.token_usage,
+                "token_usage_source": synthesis.token_usage_source,
                 "number_guard_triggered": triggered,
+                "injection_guard_triggered": False,
                 "accusation_guard_triggered": accusation_triggered,
+                "unsafe_output_blocked": False,
                 "masked_pii_types": detected_pii,
                 "retrieval_top_scores": top_scores,
-                "fallback_used": fallback_used,
+                "fallback_used": synthesis.fallback_used,
+                "provider_error": synthesis.provider_error,
             },
         }
 
@@ -536,4 +585,4 @@ def run_consultant_graph(
         "masked_pii_types": [],
         "telemetry": {},
     }
-    return compiled.invoke(initial)
+    return cast(ConsultantState, compiled.invoke(initial))
