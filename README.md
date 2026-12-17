@@ -477,23 +477,24 @@ When frontend and API are deployed on different registrable domains, configure c
 
 ---
 
-## Demo and Source Data
+## Data Status (Demo vs. Verified)
 
-The application may seed demo or placeholder records when no production data exists.
+The application seeds explicit `DEMO` placeholders when real market data is missing and never mixes demo or unverified data silently with verified records.
 
-Demo data is explicitly marked in:
+| Dataset / Component | Status | Notes |
+|---|---|---|
+| `exchange_rates` (ECB) | **Sourced / Verified** | Timestamped FX conversion rates (`INR`, `USD`, `GBP`, `EUR`, `AED`, `CAD`, `AUD`) |
+| `cloud_pricing` (AWS / Azure) | **Sourced / Verified** | Public compute, storage, and bandwidth baseline rows |
+| India `employee` rates (7 roles) | **Sourced (ODbL)** | Country-level `backend_dev`, `data_engineer`, `devops_engineer`, `frontend_dev`, `fullstack_dev`, `ml_engineer`, `solution_architect` from Stack Overflow Developer Survey |
+| `tax_rate_india_gst` | **Verified** | Statutory 18% GST in `estimation_config` |
+| `llm_api_pricing` | **Unverified** | `gemini-2.5-flash`, `gemini-2.5-pro`, `gpt-4o-mini`, `o3-mini` remain `unverified` pending direct official pricing page verification |
+| India `employee` rates (6 missing roles) | **DEMO / Unavailable** | `ai_engineer`, `business_analyst`, `pm`, `qa_engineer`, `security_engineer`, `ui_ux_designer` (`N < 10` in survey) |
+| India city-wise & `agency` / `freelancer` / `consulting` / `enterprise` rates | **DEMO - UNVERIFIED** | Remains `DEMO` until `>= 3` consented vendor quotes per `(role, city)` are approved |
+| `estimation_config` effort/QA/PM/contingency/timeline ratios | **UNCALIBRATED HEURISTIC** | Documented heuristics prefixed with `UNCALIBRATED HEURISTIC:` until calibrated with delivery actuals |
+| Seeded companies (3) & knowledge docs (2) | **DEMO** | Explicitly labeled `DEMO COMPANY` / `DEMO` |
+| Phase 9 ML cost prediction | **Blocked (`< 500` real records)** | Guarded by `TrainingBlockedError`; falls back to deterministic engine |
 
-- Estimates
-- Regional rates
-- Company records
-- Knowledge documents
-- Reports
-- Dashboard summaries
-- Data-source views
-
-The 3-vendor vendor-rate pipeline can publish a regional rate bucket only after enough approved, consented vendor samples exist. Without enough evidence, demo placeholders remain in use.
-
-See [docs/DATA_SOURCES.md](./docs/DATA_SOURCES.md) and [docs/VENDOR_QUOTATION_KIT.md](./docs/VENDOR_QUOTATION_KIT.md).
+The 3-vendor quote-to-rates pipeline publishes a regional rate bucket only after `>= 3` distinct consented, admin-approved vendor samples exist. See [docs/DATA_SOURCES.md](./docs/DATA_SOURCES.md), [docs/INDIA_PRICING_GAPS.md](./docs/INDIA_PRICING_GAPS.md), and [docs/VENDOR_QUOTATION_KIT.md](./docs/VENDOR_QUOTATION_KIT.md).
 
 ---
 
@@ -518,7 +519,10 @@ See [docs/DATA_SOURCES.md](./docs/DATA_SOURCES.md) and [docs/VENDOR_QUOTATION_KI
 
 - Image OCR is unavailable unless OCR dependencies are installed; the backend reports `OCR unavailable` and supports manual entry.
 - No refresh-token or silent session-refresh flow is implemented.
-- ML training/prediction is intentionally not implemented until validated historical project datasets exist.
+- ML training/prediction (`backend/app/ml/`) is guarded and blocked until `>= 500` real non-demo project records exist; chatbot falls back to the deterministic engine (`"ML model available nahi"`).
+- Effort/QA/PM/contingency/timeline multipliers in `estimation_config` are labeled `UNCALIBRATED HEURISTIC` until calibrated with historical delivery actuals.
+- Python 3.11+ is used in Docker for patched `dnspython`, `filelock`, and `pillow` wheels; running `pip-audit` on a local Python 3.10 `.venv` reports older versions for those packages.
+- Next.js `postcss <=8.5.22` high advisory is transitive under `next@15.5.29` (fix requires breaking `next@16.x` upgrade; see [docs/SECURITY.md](./docs/SECURITY.md)).
 - Report creation is synchronous; no background report-status endpoint exists.
 - Knowledge ingestion is synchronous; no ingestion polling endpoint exists.
 - The in-memory rate limiter is per process. Production currently uses one backend worker; Redis would be required for consistent limits across multiple workers.
