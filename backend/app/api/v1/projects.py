@@ -1,7 +1,7 @@
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,8 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 
 @router.get("", response_model=List[ProjectResponse])
 def list_projects(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[ProjectResponse]:
@@ -25,6 +27,8 @@ def list_projects(
         select(Project)
         .where(Project.organization_id == current_user.organization_id)
         .order_by(Project.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     ).all()
     return [ProjectResponse.model_validate(p) for p in projects]
 
