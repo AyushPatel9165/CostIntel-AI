@@ -95,14 +95,52 @@ def verify_numbers_against_tool_outputs(
 
 
 PII_PATTERNS: List[Tuple[str, re.Pattern[str], str]] = [
-    ("api_key", re.compile(r"(?:AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z]{16,}|ghp_[0-9A-Za-z]{20,})"), "[MASKED_API_KEY]"),
-    ("password", re.compile(r"(?i)(?:password|passwd|pwd|secret)\s*[:=]\s*\S+"), "[MASKED_SECRET]"),
-    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[MASKED_EMAIL]"),
-    ("pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[MASKED_PAN]"),
-    ("aadhaar", re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b"), "[MASKED_AADHAAR]"),
-    ("bank_card", re.compile(r"\b(?:\d[ -]?){13,19}\b"), "[MASKED_CARD_OR_ACCOUNT]"),
+    (
+        "api_key",
+        re.compile(
+            r"(?i)(?:\bAIza[0-9A-Za-z_-]{20,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|"
+            r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pors]_[A-Za-z0-9_]{20,}|"
+            r"github_pat_[A-Za-z0-9_]{20,})\b|"
+            r"\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|authorization|bearer)"
+            r"\s*[:=]\s*(?:Bearer\s+)?[A-Za-z0-9._~+/-]{12,})"
+        ),
+        "[MASKED_API_KEY]",
+    ),
+    (
+        "password",
+        re.compile(r"""(?i)\b(?:password|passwd|pwd|secret)\s*(?::|=|\bis\b)\s*["']?[^\s,;"']+"""),
+        "[MASKED_SECRET]",
+    ),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[MASKED_EMAIL]"),
+    ("pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.IGNORECASE), "[MASKED_PAN]"),
+    (
+        "aadhaar",
+        re.compile(r"(?<!\d)(?:\d{4}[\s-]?){2}\d{4}(?!\d)"),
+        "[MASKED_AADHAAR]",
+    ),
+    (
+        "bank_account",
+        re.compile(
+            r"(?i)\b(?:bank\s+account|account|acct|a/c)\s*(?:number|no\.?)?\s*[:=#-]?\s*"
+            r"\d(?:[\s-]?\d){7,19}\b"
+        ),
+        "[MASKED_BANK_ACCOUNT]",
+    ),
+    ("bank_card", re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"), "[MASKED_CARD]"),
     ("phone", re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s-]?)?(?:\d[\s-]?){10,12}(?!\d)"), "[MASKED_PHONE]"),
 ]
+
+
+def _passes_luhn(digits: str) -> bool:
+    total = 0
+    for index, character in enumerate(reversed(digits)):
+        digit = int(character)
+        if index % 2:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
 
 HARMFUL_PATTERNS = [
     re.compile(r"\b(bypass\s+auth|sql\s+injection\s+payload|steal\s+credentials|ransomware|ddos\s+attack|exploit\s+vulnerability|hack\s+into)\b", re.IGNORECASE),
@@ -120,11 +158,46 @@ def mask_pii_for_llm(text: str) -> Tuple[str, List[str]]:
     masked = text
     detected: List[str] = []
     for label, pattern, replacement in PII_PATTERNS:
-        if pattern.search(masked):
-            masked = pattern.sub(replacement, masked)
-            if label not in detected:
-                detected.append(label)
+        matches = list(pattern.finditer(masked))
+        if label == "bank_card":
+            matches = [
+                match
+                for match in matches
+                if _passes_luhn(re.sub(r"\D", "", match.group(0)))
+            ]
+        if not matches:
+            continue
+        for match in reversed(matches):
+            masked = masked[: match.start()] + replacement + masked[match.end() :]
+        if label not in detected:
+            detected.append(label)
     return masked, detected
+
+
+def mask_pii_in_payload(value: Any) -> Tuple[Any, List[str]]:
+    """Recursively mask sensitive strings in tool payloads before external LLM use."""
+    if isinstance(value, str):
+        return mask_pii_for_llm(value)
+    if isinstance(value, dict):
+        masked: Dict[Any, Any] = {}
+        detected: List[str] = []
+        for key, item in value.items():
+            masked_item, item_types = mask_pii_in_payload(item)
+            masked[key] = masked_item
+            detected.extend(item_types)
+        return masked, list(dict.fromkeys(detected))
+    if isinstance(value, list):
+        masked_items = []
+        detected = []
+        for item in value:
+            masked_item, item_types = mask_pii_in_payload(item)
+            masked_items.append(masked_item)
+            detected.extend(item_types)
+        return masked_items, list(dict.fromkeys(detected))
+    if isinstance(value, tuple):
+        masked_items, detected = mask_pii_in_payload(list(value))
+        return tuple(masked_items), detected
+    return value, []
 
 
 def is_harmful_request(text: str) -> bool:
