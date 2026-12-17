@@ -642,3 +642,29 @@ export async function fetchAuditLogs(params?: {
 export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
   return request<AdminOverviewResponse>("/api/v1/admin/overview");
 }
+
+export interface CollectorStatusRecord {
+  collector: string;
+  last_run_at: string | null;
+  status: string;
+  dry_run: boolean;
+  rows_imported: number;
+  rows_failed: number;
+  skipped_reason: string | null;
+  staging_csv: string | null;
+}
+
+export async function fetchCollectorStatuses(): Promise<CollectorStatusRecord[]> {
+  const res = await request<{ collectors: CollectorStatusRecord[] }>("/api/v1/admin/collectors/status");
+  return res.collectors;
+}
+
+export async function runAdminCollector(
+  collector: string,
+  dryRun = true
+): Promise<CollectorStatusRecord> {
+  return request<CollectorStatusRecord>("/api/v1/admin/collectors/run", {
+    method: "POST",
+    body: JSON.stringify({ collector, dry_run: dryRun }),
+  });
+}

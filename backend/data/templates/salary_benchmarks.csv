@@ -1,0 +1,2 @@
+role_code,region,city,rate_type,unit,currency,annual_salary,source_name,source_url,collection_date,effective_date,verification_status,license,is_demo
+EXAMPLE_ROW,India,Bengaluru,employee,annual,INR,1800000,Example Official Survey,https://example.com/survey,2026-12-17,2026-12-17,third_party,ODbL,false

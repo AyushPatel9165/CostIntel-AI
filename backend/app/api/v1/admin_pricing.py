@@ -26,6 +26,7 @@ from app.schemas.pricing_data import (
     RegionalRateResponse,
 )
 from app.services.audit import record_audit_log
+from app.services.collector_runner import get_collector_statuses, run_collector
 from app.services.csv_import import process_csv_import, rollback_import_batch
 from app.services.data_refresh import (
     get_refresh_status,
@@ -540,3 +541,33 @@ def trigger_cloud_refresh(
     db: Session = Depends(get_db),
 ) -> dict:
     return refresh_cloud_pricing(db)
+
+
+@router.get("/collectors/status", response_model=dict)
+def read_collectors_status(
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    return {"collectors": get_collector_statuses(db)}
+
+
+@router.post("/collectors/run", response_model=dict)
+def run_collector_endpoint(
+    request: Request,
+    payload: dict,
+    current_user: User = Depends(ADMIN_GUARD),
+    db: Session = Depends(get_db),
+) -> dict:
+    collector = str(payload.get("collector") or "").strip()
+    dry_run = bool(payload.get("dry_run", True))
+    try:
+        return run_collector(
+            db,
+            collector_name=collector,
+            dry_run=dry_run,
+            organization_id=current_user.organization_id,
+            user_id=current_user.id,
+            request=request,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

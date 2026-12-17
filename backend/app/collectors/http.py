@@ -83,7 +83,12 @@ class OfficialSourceClient:
                 self.sleep_fn(wait)
         self._last_request_at[host] = time.monotonic()
 
-    def _request(self, url: str, *, params: dict[str, str] | None = None) -> httpx.Response:
+    def _check_robots(
+        self,
+        url: str,
+        *,
+        params: dict[str, str] | None = None,
+    ) -> tuple[str, float]:
         host = self._check_host(url)
         robots_url = f"{urlparse(url).scheme}://{host}/robots.txt"
         robots_result = self._robots.get(host)
@@ -109,7 +114,10 @@ class OfficialSourceClient:
         target_url = str(self._client.build_request("GET", url, params=params).url)
         if parser is not None and not parser.can_fetch(self.user_agent, target_url):
             raise RobotsDeniedError(f"robots.txt disallows {urlparse(url).path}")
+        return host, crawl_delay
 
+    def _request(self, url: str, *, params: dict[str, str] | None = None) -> httpx.Response:
+        host, crawl_delay = self._check_robots(url, params=params)
         last_error: Exception | None = None
         for attempt in range(MAX_ATTEMPTS):
             self._wait_for_host(host, crawl_delay)
@@ -130,6 +138,45 @@ class OfficialSourceClient:
             if attempt + 1 < MAX_ATTEMPTS:
                 self.sleep_fn(max(self.min_gap_seconds, crawl_delay))
 
+        assert last_error is not None
+        raise last_error
+
+    def stream_to_file(
+        self,
+        url: str,
+        *,
+        raw_name: str,
+        params: dict[str, str] | None = None,
+    ) -> Path:
+        """Stream a large official file directly to disk and preserve its raw bytes."""
+        host, crawl_delay = self._check_robots(url, params=params)
+        self.raw_directory.mkdir(parents=True, exist_ok=True)
+        self._raw_count += 1
+        path = self.raw_directory / f"{self._raw_count:04d}_{raw_name}"
+        partial_path = path.with_suffix(path.suffix + ".partial")
+        last_error: Exception | None = None
+        for attempt in range(MAX_ATTEMPTS):
+            self._wait_for_host(host, crawl_delay)
+            try:
+                with self._client.stream("GET", url, params=params) as response:
+                    if response.is_redirect:
+                        raise CollectorPolicyError("Redirected source URLs are not followed")
+                    response.raise_for_status()
+                    with partial_path.open("wb") as stream:
+                        for chunk in response.iter_bytes():
+                            stream.write(chunk)
+                partial_path.replace(path)
+                return path
+            except httpx.HTTPStatusError as exc:
+                last_error = exc
+                partial_path.unlink(missing_ok=True)
+                if exc.response.status_code != 429 and exc.response.status_code < 500:
+                    raise
+            except httpx.TransportError as exc:
+                last_error = exc
+                partial_path.unlink(missing_ok=True)
+            if attempt + 1 < MAX_ATTEMPTS:
+                self.sleep_fn(max(self.min_gap_seconds, crawl_delay))
         assert last_error is not None
         raise last_error
 

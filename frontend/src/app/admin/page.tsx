@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmptyState, ErrorBanner, TableSkeleton } from "@/components/ui/states";
 import {
+  fetchCollectorStatuses,
   fetchDatasets,
   fetchExchangeRates,
   fetchImportBatches,
@@ -19,10 +20,12 @@ import {
   rollbackCompanyImportBatch,
   reviewVendorQuoteStaging,
   rollbackImportBatch,
+  runAdminCollector,
   triggerCloudRefresh,
   triggerEcbRefresh,
   uploadCompanyCsv,
   uploadCsvImport,
+  type CollectorStatusRecord,
   type RefreshStatusRecord,
   type VendorQuoteStagingRecord,
 } from "@/lib/api";
@@ -50,6 +53,8 @@ export default function AdminDataPage() {
   const [stagingRows, setStagingRows] = useState<VendorQuoteStagingRecord[]>([]);
   const [stagingMsg, setStagingMsg] = useState<string | null>(null);
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatusRecord | null>(null);
+  const [collectors, setCollectors] = useState<CollectorStatusRecord[]>([]);
+  const [collectorRunning, setCollectorRunning] = useState<string | null>(null);
   const [templateType, setTemplateType] = useState("agency_rates");
   const [dryRun, setDryRun] = useState(true);
   const [companyTemplate, setCompanyTemplate] = useState("companies");
@@ -79,6 +84,7 @@ export default function AdminDataPage() {
         fetchImportBatches(),
         fetchVendorQuoteStaging(),
         fetchRefreshStatus(),
+        fetchCollectorStatuses(),
       ]);
       const coreError = results.slice(0, 4).find((result) => result.status === "rejected");
       if (coreError && coreError.status === "rejected") throw coreError.reason;
@@ -88,6 +94,7 @@ export default function AdminDataPage() {
       if (results[3].status === "fulfilled") setBatches(results[3].value);
       if (results[4].status === "fulfilled") setStagingRows(results[4].value);
       if (results[5].status === "fulfilled") setRefreshStatus(results[5].value);
+      if (results[6].status === "fulfilled") setCollectors(results[6].value);
       const optionalErrors = results.slice(4).filter((result) => result.status === "rejected");
       if (optionalErrors.length > 0) setStatusError(optionalErrors[0].status === "rejected" ? optionalErrors[0].reason : null);
     } catch (loadError) {
@@ -340,6 +347,76 @@ export default function AdminDataPage() {
                 {companyUploading ? "Processing..." : companyDryRun ? "Validate company CSV" : "Import company CSV"}
               </Button>
             </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Official Data Collectors</CardTitle>
+            <CardDescription>
+              Policy-checked collectors (robots.txt + 2s rate gap + allowlist only; dry-run by default).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {collectors.length === 0 ? (
+              <div className="text-muted-foreground">No collector runs recorded yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th className="py-2 pr-3">Collector</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Last Run</th>
+                      <th className="py-2 pr-3">Imported / Failed</th>
+                      <th className="py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {collectors.map((c) => (
+                      <tr key={c.collector} className="border-b border-border/60">
+                        <td className="py-2 pr-3 font-mono font-medium">{c.collector}</td>
+                        <td className="py-2 pr-3">
+                          {c.status}
+                          {c.skipped_reason ? ` (${c.skipped_reason})` : ""}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">
+                          {c.last_run_at ? new Date(c.last_run_at).toLocaleString() : "Never"}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">
+                          {c.rows_imported} / {c.rows_failed}
+                        </td>
+                        <td className="py-2 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={collectorRunning === c.collector}
+                            onClick={async () => {
+                              setCollectorRunning(c.collector);
+                              setError(null);
+                              try {
+                                const res = await runAdminCollector(c.collector, true);
+                                setNotice(
+                                  `Collector ${res.collector} (dry-run): ${res.status}, imported=${res.rows_imported}, failed=${res.rows_failed}`
+                                );
+                                await loadAll();
+                              } catch (err) {
+                                setError(err);
+                              } finally {
+                                setCollectorRunning(null);
+                              }
+                            }}
+                          >
+                            {collectorRunning === c.collector ? "Running..." : "Run now (Dry Run)"}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
 

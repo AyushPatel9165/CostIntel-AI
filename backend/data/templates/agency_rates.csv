@@ -1,0 +1,2 @@
+role_code,region,city,rate_type,unit,currency,hourly_rate,source_name,source_url,collection_date,effective_date,verification_status,license,is_demo
+EXAMPLE_ROW,India,Bengaluru,agency,hourly,INR,2500,Example Vendor Rate,https://example.com/quote,2026-12-17,2026-12-17,self_reported,Consented Benchmark,false
