@@ -46,3 +46,44 @@ Training in `backend/app/ml/dataset_loader.py` is strictly blocked (`TrainingBlo
    Ingest only modern software/IT/SaaS datasets whose license is explicitly verified (`UNVERIFIED` licenses remain excluded) and whose features map cleanly to `module_count`, `integration_count`, `complexity`, and `security_level`.
 4. **Advisory-Only Contract:**
    Even after `>= 500` real records are collected and a model is registered in `ml_model_versions`, predictions are surfaced strictly as an `"ML suggestion"` and never override the deterministic costing engine.
+
+---
+
+## 4. Calibration Plan (When ≥500 Real Non-Demo Records Exist)
+
+### 4.1 Data Preparation
+- **Schema:** Use `ml_dataset_loader.py` to load records with features: `module_count`, `integration_count`, `complexity_level`, `security_level`, `data_volume`, `region`, `city`, `engagement_type`, `currency`, `actual_hours`, `actual_timeline_weeks`, `actual_cost`, `timestamp`.
+- **Cleaning:** Drop records with missing target variables, normalize currency to INR using timestamped FX rates, one-hot encode categorical fields.
+- **Train/Test Split:** Time-based split — **train on oldest 70% (by `timestamp`), validate on next 15%, test on most recent 15%**. No random shuffle to prevent data leakage.
+
+### 4.2 Baseline vs. ML Comparison
+- **Baseline:** Deterministic costing engine (`backend/app/costing/engine.py`) predictions on the same test set.
+- **Models to Train:** Scikit-learn `RandomForestRegressor`, `XGBRegressor`, `LightGBMRegressor`, `CatBoostRegressor`; optionally PyTorch MLP if data volume justifies.
+- **Target Variables:** `actual_hours`, `actual_timeline_weeks`, `actual_cost` (separate models per target).
+- **Hyperparameter Tuning:** Optuna with 5-fold time-series CV on training set.
+
+### 4.3 Evaluation Metrics
+| Metric | Purpose |
+|--------|---------|
+| **MAE** | Mean Absolute Error — interpretable absolute deviation |
+| **RMSE** | Root Mean Squared Error — penalizes large outliers |
+| **R²** | Coefficient of determination — variance explained |
+| **MAPE / WAPE** | Mean / Weighted Absolute Percentage Error — scale-independent comparison |
+
+### 4.4 Acceptance Criteria for ML Deployment
+1. ML model MAE on test set **must be ≤ deterministic engine MAE** (no degradation vs. baseline).
+2. ML model MAPE **≤ 25%** for `actual_cost` and `actual_hours`.
+3. SHAP feature importance aligns with domain knowledge (e.g., `module_count`, `complexity` as top drivers).
+4. No significant drift detected on validation window (Evidently AI report).
+5. Model registered in `ml_model_versions` with full lineage: dataset hash, training config, metrics, drift status.
+
+### 4.5 Monitoring & Retraining
+- **Drift Detection:** Evidently AI weekly on prediction distributions vs. training distribution.
+- **Retraining Trigger:** MAE increase > 10% over baseline on rolling 4-week window, or `≥ 100` new verified records added.
+- **Human Review:** Any ML prediction deviating > 30% from deterministic engine is flagged for admin review before surfacing.
+
+### 4.6 Code Locations
+- Dataset loader: `backend/app/ml/dataset_loader.py`
+- Training pipeline: `backend/app/ml/train.py` (to be created)
+- Model registry: `backend/app/ml/registry.py`
+- Drift monitoring: `backend/app/ml/monitor.py` (to be created)
