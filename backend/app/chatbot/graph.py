@@ -671,7 +671,7 @@ def run_consultant_graph(
             for out in tool_outputs.values()
         )
         
-        if project_required_missing:
+        if project_required_missing and llm_override is None:
             synthesis = SynthesisOutcome(
                 text=det_summary,
                 detected_pii=[],
