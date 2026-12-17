@@ -22,7 +22,7 @@ ECB_XML = b"""<?xml version="1.0"?>
 def test_ecb_parser_skips_currencies_not_published_by_source() -> None:
     retrieved_at = datetime(2026, 12, 17, 8, 30, tzinfo=timezone.utc)
 
-    rows, errors = parse_ecb_daily_xml(ECB_XML, retrieved_at=retrieved_at)
+    rows, errors, missing_currencies = parse_ecb_daily_xml(ECB_XML, retrieved_at=retrieved_at)
 
     assert [row["target_currency"] for row in rows] == ["INR", "USD", "GBP", "EUR", "CAD", "AUD"]
     assert rows[0]["rate"] == "105.2"
@@ -30,16 +30,18 @@ def test_ecb_parser_skips_currencies_not_published_by_source() -> None:
     assert rows[0]["retrieved_at"] == "2026-12-17T08:30:00+00:00"
     assert rows[0]["license"].startswith("ECB states reference rates")
     assert any(error["field"] == "AED" for error in errors)
+    assert "AED" in missing_currencies
 
 
 def test_ecb_parse_failure_returns_no_rows() -> None:
-    rows, errors = parse_ecb_daily_xml(
+    rows, errors, missing_currencies = parse_ecb_daily_xml(
         b"<not valid",
         retrieved_at=datetime.now(timezone.utc),
     )
 
     assert rows == []
     assert errors[0]["field"] == "xml"
+    assert missing_currencies == []
 
 
 def test_ecb_collector_preserves_raw_response_and_staging_csv(tmp_path: Path) -> None:

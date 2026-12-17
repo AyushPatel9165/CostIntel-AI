@@ -254,9 +254,10 @@ def test_ecb_xml_parser_and_gcp_skip_without_key() -> None:
         b'</Cube></Cube>'
         b"</gesmes:Envelope>"
     )
-    recs, errs = parse_ecb_daily_xml(xml_bytes, retrieved_at=datetime.now(timezone.utc))
+    recs, errs, missing = parse_ecb_daily_xml(xml_bytes, retrieved_at=datetime.now(timezone.utc))
     assert errs == []
     assert any(r["target_currency"] == "INR" for r in recs)
+    assert "AED" not in missing  # AED is present in this XML
 
     gcp = collect_gcp_pricing(api_key="")
     assert gcp.status == "skipped"

@@ -107,6 +107,8 @@ def run_collector(
             rows_imported = batch.valid_rows
             rows_failed += batch.invalid_rows
             batch_id = str(batch.id)
+        if res.missing_currencies:
+            skipped_reason = f"Missing currencies from ECB: {', '.join(res.missing_currencies)}"
     elif collector_name == "azure_retail_prices":
         res = collect_azure_retail_prices(output_directory=STAGING_DIR / "azure")
         staging_csv = str(res.staging_csv)

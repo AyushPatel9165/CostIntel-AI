@@ -38,6 +38,7 @@ CSV_FIELDS = (
 class ExchangeCollectorResult:
     records: list[dict[str, Any]]
     row_errors: list[dict[str, str]]
+    missing_currencies: list[str]
     raw_files: list[Path]
     staging_csv: Path
     retrieved_at: datetime
@@ -48,11 +49,11 @@ def parse_ecb_daily_xml(
     *,
     retrieved_at: datetime,
     source_url: str = ECB_URL,
-) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[str]]:
     try:
         root = ET.fromstring(payload)
     except ET.ParseError as exc:
-        return [], [{"field": "xml", "error": f"ECB XML parse failed: {exc}"}]
+        return [], [{"field": "xml", "error": f"ECB XML parse failed: {exc}"}], []
 
     date_value: str | None = None
     rates: dict[str, Decimal] = {}
@@ -72,14 +73,15 @@ def parse_ecb_daily_xml(
                 errors.append({"field": currency, "error": f"Invalid ECB rate: {raw_rate!r}"})
 
     if date_value is None:
-        return [], errors + [{"field": "date", "error": "ECB XML did not contain a daily rate date"}]
+        return [], errors + [{"field": "date", "error": "ECB XML did not contain a daily rate date"}], []
     try:
         datetime.strptime(date_value, "%Y-%m-%d")
     except ValueError:
-        return [], errors + [{"field": "date", "error": f"Invalid ECB rate date: {date_value!r}"}]
+        return [], errors + [{"field": "date", "error": f"Invalid ECB rate date: {date_value!r}"}], []
 
     timestamp = retrieved_at.astimezone(timezone.utc).isoformat()
     rows: list[dict[str, str]] = []
+    missing_currencies: list[str] = []
     for currency in TARGET_CURRENCIES:
         if currency == "EUR":
             # EUR is the official base of this table; identity conversion is exact.
@@ -87,7 +89,9 @@ def parse_ecb_daily_xml(
         elif currency in rates:
             rate = rates[currency]
         else:
+            # AED is not published by ECB daily rates; do not invent a rate.
             errors.append({"field": currency, "error": "Currency absent from ECB daily XML; row skipped"})
+            missing_currencies.append(currency)
             continue
         rows.append(
             {
@@ -104,7 +108,7 @@ def parse_ecb_daily_xml(
                 "is_demo": "false",
             }
         )
-    return rows, errors
+    return rows, errors, missing_currencies
 
 
 def write_exchange_staging_csv(path: Path, rows: list[dict[str, str]]) -> Path:
@@ -138,11 +142,12 @@ def collect_ecb_exchange_rates(
         payload, raw_path = source.get_bytes(ECB_URL, raw_name="ecb_eurofxref_daily.xml")
 
     collection_time = retrieved_at or datetime.now(timezone.utc)
-    rows, errors = parse_ecb_daily_xml(payload, retrieved_at=collection_time)
+    rows, errors, missing_currencies = parse_ecb_daily_xml(payload, retrieved_at=collection_time)
     write_exchange_staging_csv(staging_path, rows)
     return ExchangeCollectorResult(
         records=rows,
         row_errors=errors,
+        missing_currencies=missing_currencies,
         raw_files=[raw_path],
         staging_csv=staging_path,
         retrieved_at=collection_time,

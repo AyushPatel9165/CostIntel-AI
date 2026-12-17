@@ -30,7 +30,7 @@ AWS_LICENSE_NOTE = (
     "https://aws.amazon.com/service-terms/"
 )
 MAX_SKUS_PER_SERVICE = 8
-EC2_INSTANCE_TYPES = {"t3.micro", "t3.small", "m6i.large"}
+EC2_INSTANCE_FAMILIES = {"t3", "m6i", "c6i", "t4g", "m7i", "c7i"}
 
 
 @dataclass(frozen=True)
@@ -116,7 +116,10 @@ def _selected_product(service_code: str, product: dict[str, Any]) -> str | None:
 
     family = str(product.get("productFamily") or "")
     if service_code == "AmazonEC2":
-        if family != "Compute Instance" or attrs.get("instanceType") not in EC2_INSTANCE_TYPES:
+        if family != "Compute Instance":
+            return None
+        instance_type = attrs.get("instanceType", "")
+        if not any(instance_type.startswith(fam + ".") for fam in EC2_INSTANCE_FAMILIES):
             return None
         if attrs.get("operatingSystem") not in (None, "Linux"):
             return None
@@ -124,7 +127,7 @@ def _selected_product(service_code: str, product: dict[str, Any]) -> str | None:
             return None
         if attrs.get("preInstalledSw") not in (None, "NA"):
             return None
-        return str(attrs["instanceType"])
+        return str(instance_type)
 
     if service_code == "AmazonRDS":
         engine = str(attrs.get("databaseEngine") or "").casefold()
