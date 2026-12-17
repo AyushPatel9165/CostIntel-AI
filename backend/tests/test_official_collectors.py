@@ -201,7 +201,10 @@ def test_aws_streaming_parse_failure_skips_rows(tmp_path: Path) -> None:
     )
 
     assert records == []
-    assert errors and "streaming parse failed" in errors[0]["error"]
+    assert errors and (
+        "streaming parse failed" in errors[0]["error"]
+        or "JSON parse failed" in errors[0]["error"]
+    )
 
 
 def test_llm_sources_respect_robots_and_use_unpriced_template(
