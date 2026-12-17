@@ -156,7 +156,8 @@ def collect_report_bundle(
             sources_set.add(comp.source_label)
     for rb in regional_benchmarks:
         if rb.source is not None:
-            sources_set.add(f"{rb.source.name} ({rb.verification_status})")
+            lic = f" [{rb.source.license}]" if rb.source.license else ""
+            sources_set.add(f"{rb.source.name} ({rb.verification_status}){lic}")
     for c, _ in companies:
         if c.is_demo:
             sources_set.add(f"{c.name} [DEMO]")

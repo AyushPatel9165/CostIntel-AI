@@ -272,6 +272,11 @@ export default function MarketBenchmarkExplorerPage() {
                         ) : (
                           r.source_name
                         )}
+                        {r.source_name.toLowerCase().includes("stack overflow") && (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            License: ODbL v1.0 (Attribution: Stack Overflow)
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 pr-4">
                         <span

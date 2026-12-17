@@ -164,3 +164,63 @@ def test_accept_valid_non_demo_india_agency_row(db_session: Session) -> None:
     )
     assert batch.valid_rows == 1
     assert batch.invalid_rows == 0
+
+
+def test_so_india_survey_uses_third_party_odbl_and_never_mixes_with_agency(
+    db_session: Session,
+) -> None:
+    from datetime import date
+    from decimal import Decimal
+    from app.models.costing import PricingSource, RateType, RegionalRate
+    from app.services.cost_estimation_service import load_rates_for_market
+
+    so_csv = Path(__file__).resolve().parent.parent / "data" / "real_sources" / "so_2026_india_employee_salaries.csv"
+    with so_csv.open("r", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 7
+    assert all(r["verification_status"] == "third_party" for r in rows)
+    assert all("ODbL" in r["license"] for r in rows)
+
+    _seed_org_user_and_role(db_session)
+    role = db_session.query(DeveloperRole).filter_by(code="backend_dev").one()
+    src = PricingSource(
+        name="Stack Overflow Developer Survey 2026",
+        source_type="csv_import",
+        source_url="https://github.com/StackExchange/Survey/raw/refs/heads/main/packages/archive/2026/survey_results_public.csv",
+        license="Open Database License (ODbL v1.0) - Attribution: Stack Overflow",
+        region="India",
+        currency="INR",
+        collection_date=date(2026, 12, 16),
+        verification_status="third_party",
+        is_demo=False,
+    )
+    db_session.add(src)
+    db_session.flush()
+    db_session.add(
+        RegionalRate(
+            role_id=role.id,
+            source_id=src.id,
+            region="India",
+            city=None,
+            rate_type=RateType.EMPLOYEE,
+            currency="INR",
+            unit="hourly",
+            hourly_rate=Decimal("1200.00"),
+            collection_date=date(2026, 12, 16),
+            effective_date=date(2026, 12, 16),
+            verification_status="third_party",
+            is_demo=False,
+        )
+    )
+    db_session.commit()
+
+    agency_rates = load_rates_for_market(
+        db_session, region="India", city="Bengaluru", rate_type="agency", currency="INR"
+    )
+    assert "backend_dev" not in agency_rates
+
+    emp_rates = load_rates_for_market(
+        db_session, region="India", city=None, rate_type="employee", currency="INR"
+    )
+    assert "backend_dev" in emp_rates
+    assert emp_rates["backend_dev"].verification_status == "third_party"
