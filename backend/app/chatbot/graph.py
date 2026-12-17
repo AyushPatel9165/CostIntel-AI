@@ -35,6 +35,27 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 
+def _build_citation_block(hits: List[Dict[str, Any]]) -> str:
+    """Build a formatted citation block from RAG hits for market research responses."""
+    if not hits:
+        return ""
+    lines = ["\n\n**Sources:**"]
+    for idx, hit in enumerate(hits, 1):
+        title = hit.get("title") or "Source"
+        url = hit.get("source_url") or ""
+        retrieved = hit.get("retrieved_at") or ""
+        status = hit.get("verification_status") or "estimated"
+        demo_tag = " [DEMO]" if hit.get("is_demo") else ""
+        excerpt = hit.get("excerpt") or ""
+        if url:
+            lines.append(f"{idx}. [{title}]{demo_tag} — {url} (retrieved {retrieved}, status: {status})")
+        else:
+            lines.append(f"{idx}. [{title}]{demo_tag} — (retrieved {retrieved}, status: {status})")
+        if excerpt:
+            lines.append(f"   Excerpt: {excerpt}")
+    return "\n".join(lines)
+
+
 @dataclass(frozen=True)
 class SynthesisOutcome:
     text: str
@@ -643,14 +664,32 @@ def run_consultant_graph(
             }
 
         det_summary = _format_deterministic_summary(state)
-        synthesis = _synthesize_with_consented_llm(
-            user_message=state["user_message"],
-            conversation_summary=state.get("conversation_summary", ""),
-            tool_outputs=state["tool_outputs"],
-            deterministic_summary=det_summary,
-            llm_consent=llm_consent,
-            llm_override=llm_override,
+        
+        tool_outputs = state.get("tool_outputs") or {}
+        project_required_missing = any(
+            isinstance(out, dict) and out.get("available") is False
+            for out in tool_outputs.values()
         )
+        
+        if project_required_missing:
+            synthesis = SynthesisOutcome(
+                text=det_summary,
+                detected_pii=[],
+                provider="deterministic",
+                model="rules_only",
+                fallback_used=False,
+                token_usage={},
+                token_usage_source="not_applicable",
+            )
+        else:
+            synthesis = _synthesize_with_consented_llm(
+                user_message=state["user_message"],
+                conversation_summary=state.get("conversation_summary", ""),
+                tool_outputs=tool_outputs,
+                deterministic_summary=det_summary,
+                llm_consent=llm_consent,
+                llm_override=llm_override,
+            )
         draft = synthesis.text
         detected_pii = synthesis.detected_pii
         safe_text, triggered, _ = verify_numbers_against_tool_outputs(
@@ -675,6 +714,12 @@ def run_consultant_graph(
                 )
         mr_hits = (state["tool_outputs"].get("market_research") or {}).get("hits") or []
         top_scores = [round(float(h.get("score", 0.0)), 4) for h in mr_hits[:3]]
+        
+        if state["intent"] == "market_research" and mr_hits:
+            citation_block = _build_citation_block(mr_hits)
+            if citation_block:
+                safe_text = safe_text + citation_block
+        
         injection_triggered = (
             contains_prompt_injection(state["user_message"])
             or contains_prompt_injection(state.get("conversation_summary", ""))
