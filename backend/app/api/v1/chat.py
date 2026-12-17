@@ -1,6 +1,6 @@
 import json
 import re
-from typing import List
+from typing import List, Sequence
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -30,6 +30,20 @@ from app.services.quotation_storage import FileValidationError, validate_and_sto
 
 router = APIRouter(prefix="/conversations", tags=["chatbot"])
 WRITE_GUARD = require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ANALYST, UserRole.MEMBER)
+CONVERSATION_MEMORY_MESSAGE_LIMIT = 8
+CONVERSATION_MEMORY_CHARACTER_LIMIT = 900
+
+
+def _build_conversation_summary(messages: Sequence[ChatMessage]) -> str:
+    recent_parts = []
+    for message in messages:
+        content = (message.content or "").strip()
+        if not content:
+            continue
+        masked_content, _ = mask_pii_for_llm(content)
+        bounded_content = re.sub(r"\d+(?:[,.]\d+)*", "[number]", masked_content)[:220]
+        recent_parts.append(f"{message.role}: {bounded_content}")
+    return " | ".join(reversed(recent_parts))[:CONVERSATION_MEMORY_CHARACTER_LIMIT]
 
 def _enforce_rate_limit(user_id: UUID) -> None:
     chat_limiter.check(str(user_id))
@@ -159,13 +173,9 @@ def send_message(
             ChatMessage.id != user_msg.id,
         )
         .order_by(ChatMessage.created_at.desc())
-        .limit(4)
+        .limit(CONVERSATION_MEMORY_MESSAGE_LIMIT)
     ).all()
-    summary_parts = [
-        f"{m.role}: {re.sub(r'[0-9]+', '#', (m.content or '')[:120])}"
-        for m in reversed(prior_msgs)
-    ]
-    conv_summary = " | ".join(summary_parts)
+    conv_summary = _build_conversation_summary(prior_msgs)
 
     state = run_consultant_graph(
         db,

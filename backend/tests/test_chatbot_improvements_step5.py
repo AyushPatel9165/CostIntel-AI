@@ -8,6 +8,7 @@ import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.api.v1.chat import _build_conversation_summary
 from app.chatbot.graph import run_consultant_graph
 from app.chatbot.guards import (
     contains_prompt_injection,
@@ -16,11 +17,13 @@ from app.chatbot.guards import (
     sanitize_accusatory_language,
 )
 from app.models.audit_log import AuditLog
+from app.models.chat import ChatMessage
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.user import User, UserRole
 from app.llm.provider import GeminiTextProvider, GeminiTextResponse
 from app.services.quotation_extractor import extract_quotation_fields
+from app.chatbot.tools import tool_analyze_requirements
 from app.core.config import get_settings
 from evals.run import run_eval_suite
 
@@ -237,6 +240,76 @@ def test_accusation_neutralization_and_harmful_refusal(db_session: Session) -> N
     )
     assert harmful["intent"] == "harmful_refusal"
     assert "cannot assist" in harmful["final_response"].lower()
+
+
+def test_multi_step_plan_executes_in_order_and_stops_for_missing_input(
+    db_session: Session,
+) -> None:
+    user, project = _seed_admin_and_project(db_session)
+    prompt = (
+        "Build scope/WBS, calculate estimate, then compare the uploaded vendor quotation."
+    )
+
+    missing_requirements = run_consultant_graph(
+        db_session,
+        user=user,
+        project=project,
+        user_message=prompt,
+    )
+    assert missing_requirements["intent"] == "scope_breakdown"
+    assert missing_requirements["multi_step"] is True
+    assert [step["tool"] for step in missing_requirements["telemetry"]["plan_steps"]] == [
+        "scope_breakdown",
+        "cost_estimation",
+        "quotation_analysis",
+    ]
+    assert missing_requirements["tool_calls"][0]["tool"] == "scope_breakdown"
+    assert len(missing_requirements["tool_calls"]) == 1
+    assert missing_requirements["telemetry"]["plan_steps"][0]["status"] == "needs_input"
+    assert missing_requirements["telemetry"]["plan_steps"][1]["status"] == "blocked"
+    assert "Execution plan" in missing_requirements["final_response"]
+    assert "No structured requirements" in missing_requirements["final_response"]
+
+    tool_analyze_requirements(
+        db_session,
+        project=project,
+        user=user,
+        description=project.description or "SaaS billing portal",
+    )
+    completed_steps = run_consultant_graph(
+        db_session,
+        user=user,
+        project=project,
+        user_message=prompt,
+    )
+    assert [call["tool"] for call in completed_steps["tool_calls"]] == [
+        "scope_breakdown",
+        "cost_estimation",
+        "quotation_analysis",
+    ]
+    assert completed_steps["tool_outputs"]["scope_breakdown"]["available"] is True
+    assert completed_steps["tool_outputs"]["cost_estimation"]["available"] is True
+    assert completed_steps["tool_outputs"]["quotation_analysis"]["available"] is False
+    assert completed_steps["telemetry"]["plan_steps"][0]["status"] == "completed"
+    assert completed_steps["telemetry"]["plan_steps"][1]["status"] == "completed"
+    assert completed_steps["telemetry"]["plan_steps"][2]["status"] == "needs_input"
+    assert "upload" in completed_steps["final_response"].lower()
+
+
+def test_conversation_memory_is_bounded_and_masks_pii_and_numbers() -> None:
+    latest = ChatMessage(
+        role="user",
+        content="Email buyer@example.com; estimate was INR 125000; " + ("details " * 200),
+    )
+    earlier = ChatMessage(role="assistant", content="We discussed a SaaS project.")
+
+    memory = _build_conversation_summary([latest, earlier])
+
+    assert len(memory) <= 900
+    assert "buyer@example.com" not in memory
+    assert "125000" not in memory
+    assert "[MASKED_EMAIL]" in memory
+    assert "We discussed a SaaS project." in memory
 
 
 def test_planning_memory_and_observability_endpoint(
