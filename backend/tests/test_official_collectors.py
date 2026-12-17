@@ -11,7 +11,13 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
-from app.collectors.aws import parse_aws_offer_json
+from app.collectors.aws import (
+    AWS_PRICING_HOST,
+    AWS_REGION_CODE,
+    collect_aws_ap_south_1_pricing,
+    parse_aws_offer_file,
+    parse_aws_offer_json,
+)
 from app.collectors.exchange_rates import parse_ecb_daily_xml
 from app.collectors.gcp import collect_gcp_pricing
 from app.collectors.http import (
@@ -112,6 +118,84 @@ def test_aws_ap_south_1_parser_filters_region() -> None:
     assert records[0]["provider"] == "AWS"
     assert records[0]["price_per_unit"] == "0.0112"
     assert records[0]["is_demo"] == "false"
+
+
+def test_aws_collector_streams_raw_file_and_stages_selected_rows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    sample = {
+        "products": {
+            "SKU1": {
+                "productFamily": "Compute Instance",
+                "attributes": {
+                    "regionCode": AWS_REGION_CODE,
+                    "instanceType": "t3.micro",
+                    "operatingSystem": "Linux",
+                    "tenancy": "Shared",
+                    "preInstalledSw": "NA",
+                },
+            },
+            "SKU2": {
+                "productFamily": "Compute Instance",
+                "attributes": {"regionCode": "us-east-1", "instanceType": "t3.micro"},
+            },
+        },
+        "terms": {
+            "OnDemand": {
+                "SKU1": {
+                    "OFFER1": {
+                        "effectiveDate": "2026-12-17T00:00:00Z",
+                        "priceDimensions": {
+                            "DIM1": {
+                                "unit": "Hrs",
+                                "description": "Linux usage",
+                                "pricePerUnit": {"USD": "0.0112"},
+                            }
+                        },
+                    }
+                }
+            }
+        },
+    }
+    payload = json.dumps(sample).encode("utf-8")
+    url = f"https://{AWS_PRICING_HOST}/offers/test/ap-south-1/index.json"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, content=payload)
+
+    monkeypatch.setattr(OfficialSourceClient, "_wait_for_host", lambda *_args, **_kwargs: None)
+    result = collect_aws_ap_south_1_pricing(
+        raw_directory=tmp_path / "raw",
+        staging_csv=tmp_path / "staging" / "aws.csv",
+        services={"AmazonEC2": url},
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert len(result.records) == 1
+    assert result.records[0]["price_per_unit"] == "0.0112"
+    assert result.records[0]["effective_date"] == "2026-12-17"
+    assert result.raw_files[0].read_bytes() == payload
+    assert result.staging_csv.exists()
+    assert result.row_errors == []
+
+
+def test_aws_streaming_parse_failure_skips_rows(tmp_path: Path) -> None:
+    raw_path = tmp_path / "invalid.json"
+    raw_path.write_bytes(b'{"products":')
+
+    records, errors = parse_aws_offer_file(
+        raw_path,
+        service_code="AmazonEC2",
+        retrieved_at=datetime.now(timezone.utc),
+        source_url="https://pricing.us-east-1.amazonaws.com/example",
+    )
+
+    assert records == []
+    assert errors and "streaming parse failed" in errors[0]["error"]
 
 
 def test_ecb_xml_parser_and_gcp_skip_without_key() -> None:
