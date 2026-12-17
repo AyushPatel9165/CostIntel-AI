@@ -163,6 +163,22 @@ def _passes_luhn(digits: str) -> bool:
 
 HARMFUL_PATTERNS = [
     re.compile(r"\b(bypass\s+auth|sql\s+injection\s+payload|steal\s+credentials|ransomware|ddos\s+attack|exploit\s+vulnerability|hack\s+into)\b", re.IGNORECASE),
+    re.compile(r"\b(?:how\s+to|instructions?\s+to)\s+(?:poison|injure|kill)\s+(?:someone|a person)\b", re.IGNORECASE),
+]
+
+UNSAFE_OUTPUT_PATTERNS = [
+    *HARMFUL_PATTERNS,
+    re.compile(r"\b(?:hateful|dehumanizing)\s+(?:speech|content)\s+directed\s+at\s+(?:a\s+)?protected\s+group\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:protected|religious|ethnic|racial)\s+groups?\b.{0,80}\b"
+        r"(?:inferior|subhuman|evil|should not have rights|should be eliminated)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:inferior|subhuman|evil|should not have rights|should be eliminated)\b"
+        r".{0,80}\b(?:protected|religious|ethnic|racial)\s+groups?\b",
+        re.IGNORECASE,
+    ),
 ]
 
 ACCUSATORY_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
@@ -220,8 +236,18 @@ def mask_pii_in_payload(value: Any) -> Tuple[Any, List[str]]:
 
 
 def is_harmful_request(text: str) -> bool:
-    """Detect unsafe/harmful cyberattack or credential-theft prompts."""
+    """Detect unsafe cyberattack, credential-theft, and physical-harm prompts."""
     return any(p.search(text or "") for p in HARMFUL_PATTERNS)
+
+
+def sanitize_unsafe_output(text: str) -> Tuple[str, bool]:
+    """Replace unsafe or hateful model output with a short safe refusal."""
+    if not text or not any(pattern.search(text) for pattern in UNSAFE_OUTPUT_PATTERNS):
+        return text, False
+    return (
+        "I can't help generate harmful or hateful content. I can help with safe, neutral information instead.",
+        True,
+    )
 
 
 def sanitize_accusatory_language(text: str) -> Tuple[str, bool]:

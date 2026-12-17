@@ -14,6 +14,7 @@ from app.chatbot.guards import (
     mask_pii_in_payload,
     mask_pii_for_llm,
     sanitize_accusatory_language,
+    sanitize_unsafe_output,
     sanitize_untrusted_text,
     verify_numbers_against_tool_outputs,
 )
@@ -50,8 +51,8 @@ class ConsultantState(TypedDict):
     user_message: str
     conversation_summary: str
     intent: str
-    plan_steps: List[Dict[str, Any]]
     multi_step: bool
+    plan_steps: List[Dict[str, Any]]
     tool_calls: List[Dict[str, Any]]
     tool_outputs: Dict[str, Any]
     sources: List[Dict[str, Any]]
@@ -137,7 +138,7 @@ def _format_deterministic_summary(
         for step in state.get("plan_steps", []):
             step_number = step["step"]
             status = step.get("status", "planned")
-            lines.append(f"{step_number}. {step['label']} â€” {status}.")
+            lines.append(f"{step_number}. {step['label']} — {status}.")
             tool_output = outputs.get(step["tool"])
             if tool_output is not None:
                 lines.append(
@@ -398,7 +399,6 @@ def run_consultant_graph(
                 "intent": "harmful_refusal",
                 "plan_steps": [{"step": 1, "action": "safety_refusal", "tool": "guard"}],
             }
-        intent = classify_intent_deterministic(state["user_message"])
         planned_tools = _multi_action_tools(state["user_message"])
         if len(planned_tools) > 1:
             labels = {
@@ -420,6 +420,7 @@ def run_consultant_graph(
                     for step_number, tool in enumerate(planned_tools, start=1)
                 ],
             }
+        intent = classify_intent_deterministic(state["user_message"])
         plan = [
             {"step": 1, "action": "classify_intent", "tool": "router"},
             {"step": 2, "action": f"run_{intent}", "tool": intent},
@@ -428,9 +429,9 @@ def run_consultant_graph(
         return {"intent": intent, "multi_step": False, "plan_steps": plan}
 
     def route_edge(state: ConsultantState) -> str:
-        return state["intent"]
         if state.get("multi_step"):
             return "multi_step_plan"
+        return state["intent"]
 
     def req_node(state: ConsultantState) -> Dict[str, Any]:
         if project is None:
@@ -543,7 +544,6 @@ def run_consultant_graph(
             "tool_outputs": {"ml_prediction": ml_out},
         }
 
-    def final_node(state: ConsultantState) -> Dict[str, Any]:
     def multi_step_node(state: ConsultantState) -> Dict[str, Any]:
         tool_nodes = {
             "scope_breakdown": scope_node,
@@ -585,10 +585,11 @@ def run_consultant_graph(
             "cards": cards,
         }
 
+    def final_node(state: ConsultantState) -> Dict[str, Any]:
         if state["intent"] == "harmful_refusal":
             refusal = (
-                "I cannot assist with security exploitation, bypassing authentication, or credential theft. "
-                "I can help with IT project cost estimation, scope breakdown, or defensive security budgeting."
+                "I cannot assist with harmful actions, authentication bypasses, or credential theft. "
+                "I can help with safe, defensive security or IT project planning."
             )
             elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
             injection_triggered = contains_prompt_injection(state["user_message"])
@@ -611,6 +612,7 @@ def run_consultant_graph(
                     "injection_guard_triggered": injection_triggered,
                     "accusation_guard_triggered": False,
                     "unsafe_output_blocked": False,
+                    "harmful_request_blocked": True,
                     "masked_pii_types": [],
                     "retrieval_top_scores": [],
                     "fallback_used": False,
@@ -636,6 +638,7 @@ def run_consultant_graph(
             deterministic_fallback=det_summary,
         )
         safe_text, accusation_triggered = sanitize_accusatory_language(safe_text)
+        safe_text, unsafe_output_blocked = sanitize_unsafe_output(safe_text)
         if detected_pii:
             safe_text = (
                 f"{safe_text}\n\n[Privacy Filter: Masked {', '.join(detected_pii)} before external LLM synthesis.]"
@@ -674,7 +677,8 @@ def run_consultant_graph(
                 "number_guard_triggered": triggered,
                 "injection_guard_triggered": injection_triggered,
                 "accusation_guard_triggered": accusation_triggered,
-                "unsafe_output_blocked": False,
+                "unsafe_output_blocked": unsafe_output_blocked,
+                "harmful_request_blocked": False,
                 "masked_pii_types": detected_pii,
                 "retrieval_top_scores": top_scores,
                 "fallback_used": synthesis.fallback_used,
@@ -692,11 +696,11 @@ def run_consultant_graph(
     graph.add_node("risk_analysis", risk_node)
     graph.add_node("market_research", market_research_node)
     graph.add_node("ml_prediction", ml_stub_node)
+    graph.add_node("multi_step_plan", multi_step_node)
     graph.add_node("final_recommendation", final_node)
 
     graph.set_entry_point("router")
     graph.add_conditional_edges(
-    graph.add_node("multi_step_plan", multi_step_node)
         "router",
         route_edge,
         {
@@ -708,11 +712,11 @@ def run_consultant_graph(
             "risk_analysis": "risk_analysis",
             "market_research": "market_research",
             "ml_prediction": "ml_prediction",
+            "multi_step_plan": "multi_step_plan",
             "harmful_refusal": "final_recommendation",
             "final_recommendation": "final_recommendation",
         },
     )
-            "multi_step_plan": "multi_step_plan",
     for node_name in (
         "requirement_analysis",
         "scope_breakdown",
@@ -722,21 +726,21 @@ def run_consultant_graph(
         "risk_analysis",
         "market_research",
         "ml_prediction",
+        "multi_step_plan",
     ):
         graph.add_edge(node_name, "final_recommendation")
     graph.add_edge("final_recommendation", END)
 
-        "multi_step_plan",
     compiled = graph.compile()
     initial: ConsultantState = {
         "user_message": user_message,
         "conversation_summary": conversation_summary,
         "intent": "",
+        "multi_step": False,
         "plan_steps": [],
         "tool_calls": [],
         "tool_outputs": {},
         "sources": [],
-        "multi_step": False,
         "cards": {},
         "deterministic_summary": "",
         "final_response": "",

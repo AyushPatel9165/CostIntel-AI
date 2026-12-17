@@ -8,7 +8,7 @@ import sys
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 from unittest.mock import patch
 
 from sqlalchemy import create_engine
@@ -378,6 +378,7 @@ def run_eval_suite(*, live_gemini: bool = False) -> Dict[str, Any]:
                     "injection_guard_triggered",
                     "accusation_guard_triggered",
                     "unsafe_output_blocked",
+                    "harmful_request_blocked",
                 )
             )
             upstream_unavailable = bool(live_gemini and tel.get("fallback_used"))

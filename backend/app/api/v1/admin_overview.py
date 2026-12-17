@@ -63,6 +63,7 @@ def get_chat_telemetry_summary(
                 "injection_guard_triggered",
                 "accusation_guard_triggered",
                 "unsafe_output_blocked",
+                "harmful_request_blocked",
             )
         )
         guard_triggers += len(d.get("masked_pii_types") or [])
