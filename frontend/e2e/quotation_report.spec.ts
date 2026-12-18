@@ -70,7 +70,7 @@ test("quotation upload (synthetic PDF), comparison findings, and PDF + Excel rep
 
   // 4. Generate & download PDF and Excel reports
   await page.goto(`/projects/${projectId}/reports`);
-  await page.getByRole("button", { name: "Generate PDF" }).click();
+  await page.getByRole("button", { name: "Generate PDF" }).first().click();
   await expect(page.getByRole("button", { name: "Download" }).first()).toBeVisible({
     timeout: 20_000,
   });

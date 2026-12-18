@@ -135,7 +135,7 @@ test("full end-to-end flow: auth, partial estimate, chat, quotation PDF, reports
 
   // 6. Reports -> Generate & Download PDF + Excel
   await p.goto(`/projects/${projectId}/reports`);
-  await p.getByRole("button", { name: "Generate PDF" }).click();
+  await p.getByRole("button", { name: "Generate PDF" }).first().click();
   await expect(p.getByRole("button", { name: "Download" }).first()).toBeVisible({ timeout: 20_000 });
   const [pdfDl] = await Promise.all([
     p.waitForEvent("download"),

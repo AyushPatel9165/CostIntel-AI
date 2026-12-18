@@ -1,4 +1,3 @@
-$ErrorActionPreference = "Stop"
 param(
     [Parameter(Mandatory = $true)]
     [string]$BackupFolder,
@@ -6,6 +5,7 @@ param(
     [string]$DbUser = "costintel",
     [string]$DbName = "costintel"
 )
+$ErrorActionPreference = "Stop"
 
 $dumpFile = Join-Path $BackupFolder "postgres.dump"
 if (-not (Test-Path $dumpFile)) {
@@ -13,7 +13,8 @@ if (-not (Test-Path $dumpFile)) {
 }
 
 Write-Host "Restoring PostgreSQL into container $ContainerName..."
-Get-Content -Encoding Byte -ReadCount 0 $dumpFile | docker exec -i $ContainerName pg_restore -U $DbUser -d $DbName --clean --if-exists
+Get-Content -LiteralPath $dumpFile -Raw |
+    docker exec -i $ContainerName psql -U $DbUser -d $DbName --set ON_ERROR_STOP=1
 
 $uploadsZip = Join-Path $BackupFolder "private_uploads.zip"
 if (Test-Path $uploadsZip) {
